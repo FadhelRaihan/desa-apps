@@ -1,0 +1,358 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model RT {
+  id             String          @id @default(cuid())
+  nomor_rt       Int             @unique
+  created_at     DateTime        @default(now())
+  kartu_keluarga KartuKeluarga[]
+  users          User[]
+  sirene_devices SireneDevice[]
+  sirene_logs    SireneLog[]
+  pengaduan      Pengaduan[]
+  perubahan_data PermintaanPerubahanData[]
+}
+
+model KartuKeluarga {
+  id              String         @id @default(cuid())
+  no_kk           String         @unique
+  rt_id           String
+  alamat_lengkap  String
+  status          KKStatus       @default(PENDING_RT)
+  rejected_reason String?
+  rt_approved_by  String?
+  rt_approved_at  DateTime?
+  rw_approved_by  String?
+  rw_approved_at  DateTime?
+  created_at      DateTime       @default(now())
+  rt              RT             @relation(fields: [rt_id], references: [id])
+  rt_approver     User?          @relation("KKRtApprover", fields: [rt_approved_by], references: [id])
+  rw_approver     User?          @relation("KKRwApprover", fields: [rw_approved_by], references: [id])
+  users           User[]
+  sirene_devices  SireneDevice[]
+  perubahan_data  PermintaanPerubahanData[]
+}
+
+enum KKStatus {
+  PENDING_RT
+  APPROVED_RT
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                       String                @id @default(cuid())
+  kk_id                    String
+  rt_id                    String
+  nama_lengkap             String
+  nik                      String?               @unique
+  jenis_kelamin            JenisKelamin?
+  tanggal_lahir            DateTime?
+  email                    String?               @unique
+  password_hash            String?
+  role                     Role
+  hubungan_kk              HubunganKK            @default(ANGGOTA)
+  no_hp                    String?
+  status_anggota           StatusAnggota         @default(APPROVED)
+  member_rejected_reason   String?
+  member_approved_by       String?
+  member_approved_at       DateTime?
+  is_active                Boolean               @default(false)
+  created_at               DateTime              @default(now())
+  kk                       KartuKeluarga         @relation(fields: [kk_id], references: [id])
+  rt                       RT                    @relation(fields: [rt_id], references: [id])
+  kk_rt_approvals          KartuKeluarga[]       @relation("KKRtApprover")
+  kk_rw_approvals          KartuKeluarga[]       @relation("KKRwApprover")
+  pengajuan_surat          PengajuanSurat[]      @relation("SuratPemohon")
+  surat_rt_approvals       PengajuanSurat[]      @relation("SuratRtApprover")
+  surat_rw_approvals       PengajuanSurat[]      @relation("SuratRwApprover")
+  surat_uploads            PengajuanSurat[]      @relation("SuratSekretarisUploader")
+  berita_authored          Berita[]
+  laporan_uploaded         LaporanKeuangan[]
+  transaksi_kas            TransaksiKas[]
+  permintaan_sandi         PermintaanUbahSandi[] @relation("SandiPemohon")
+  sandi_approvals          PermintaanUbahSandi[] @relation("SandiApprover")
+  push_subscriptions       PushSubscription[]
+  sirene_devices           SireneDevice[]
+  sirene_triggered_logs    SireneLog[]           @relation("SireneTriggeredBy")
+  sirene_deactivated_logs  SireneLog[]           @relation("SireneDeactivatedBy")
+  pengaduan                Pengaduan[]               @relation("PengaduanPelapor")
+  pengaduan_responses      Pengaduan[]               @relation("PengaduanResponder")
+  pengaduan_audit_accesses PengaduanAuditLog[]
+  perubahan_requested      PermintaanPerubahanData[] @relation("PerubahanRequester")
+  perubahan_targeted       PermintaanPerubahanData[] @relation("PerubahanTargetUser")
+  perubahan_approved       PermintaanPerubahanData[] @relation("PerubahanApprover")
+
+  @@index([rt_id, status_anggota])
+}
+
+enum JenisKelamin {
+  LAKI_LAKI
+  PEREMPUAN
+}
+
+enum StatusAnggota {
+  PENDING_RT
+  APPROVED
+  REJECTED
+  MENINGGAL
+  PINDAH
+}
+
+enum JenisPerubahanData {
+  EDIT_PRIBADI
+  EDIT_KK
+  EDIT_ANGGOTA
+  HAPUS_ANGGOTA
+}
+
+enum StatusPerubahanData {
+  PENDING_RT
+  APPROVED
+  REJECTED
+}
+
+model PermintaanPerubahanData {
+  id              String              @id @default(cuid())
+  jenis           JenisPerubahanData
+  kk_id           String
+  rt_id           String
+  requested_by    String
+  target_user_id  String?
+  payload         Json
+  status          StatusPerubahanData @default(PENDING_RT)
+  approved_by     String?
+  rejected_reason String?
+  created_at      DateTime            @default(now())
+  resolved_at     DateTime?
+  kk              KartuKeluarga       @relation(fields: [kk_id], references: [id])
+  rt              RT                  @relation(fields: [rt_id], references: [id])
+  requester       User                @relation("PerubahanRequester", fields: [requested_by], references: [id])
+  target_user     User?               @relation("PerubahanTargetUser", fields: [target_user_id], references: [id])
+  approver        User?               @relation("PerubahanApprover", fields: [approved_by], references: [id])
+
+  @@index([rt_id, status])
+  @@index([kk_id, status])
+}
+
+enum Role {
+  RW
+  RT
+  BENDAHARA
+  SEKRETARIS
+  WARGA
+}
+
+enum HubunganKK {
+  KEPALA_KELUARGA
+  ANGGOTA
+}
+
+model PermintaanUbahSandi {
+  id                String          @id @default(cuid())
+  user_id           String
+  new_password_hash String
+  approver_role     ApproverRole
+  status            StatusUbahSandi @default(PENDING)
+  approved_by       String?
+  rejected_reason   String?
+  created_at        DateTime        @default(now())
+  resolved_at       DateTime?
+  user              User            @relation("SandiPemohon", fields: [user_id], references: [id])
+  approver          User?           @relation("SandiApprover", fields: [approved_by], references: [id])
+
+  @@index([status, approver_role])
+}
+
+enum ApproverRole {
+  RT
+  RW
+}
+
+enum StatusUbahSandi {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model PushSubscription {
+  id       String @id @default(cuid())
+  user_id  String
+  endpoint String @unique
+  p256dh   String
+  auth     String
+  user     User   @relation(fields: [user_id], references: [id])
+}
+
+model JenisSurat {
+  id        String           @id @default(cuid())
+  nama      String           @unique
+  deskripsi String
+  is_active Boolean          @default(true)
+  pengajuan PengajuanSurat[]
+}
+
+model PengajuanSurat {
+  id                     String      @id @default(cuid())
+  user_id                String
+  jenis_surat_id         String
+  keperluan              String
+  status                 SuratStatus @default(PENDING_RT)
+  rejected_reason        String?
+  rt_approved_by         String?
+  rt_approved_at         DateTime?
+  rw_approved_by         String?
+  rw_approved_at         DateTime?
+  file_surat_url         String?
+  sekretaris_uploaded_by String?
+  sekretaris_uploaded_at DateTime?
+  created_at             DateTime    @default(now())
+  updated_at             DateTime    @updatedAt
+  user                   User        @relation("SuratPemohon", fields: [user_id], references: [id])
+  jenis_surat            JenisSurat  @relation(fields: [jenis_surat_id], references: [id])
+  rt_approver            User?       @relation("SuratRtApprover", fields: [rt_approved_by], references: [id])
+  rw_approver            User?       @relation("SuratRwApprover", fields: [rw_approved_by], references: [id])
+  sekretaris_uploader    User?       @relation("SuratSekretarisUploader", fields: [sekretaris_uploaded_by], references: [id])
+}
+
+enum SuratStatus {
+  PENDING_RT
+  APPROVED_RT
+  APPROVED_RW
+  COMPLETED
+  REJECTED
+}
+
+model Berita {
+  id            String    @id @default(cuid())
+  judul         String
+  konten        String    @db.Text
+  thumbnail_url String?
+  galeri_urls   String[]  @default([])
+  author_id     String
+  is_published  Boolean   @default(false)
+  published_at  DateTime?
+  created_at    DateTime  @default(now())
+  author        User      @relation(fields: [author_id], references: [id])
+}
+
+model LaporanKeuangan {
+  id            String         @id @default(cuid())
+  judul         String
+  periode_bulan Int
+  periode_tahun Int
+  file_url      String?
+  uploaded_by   String
+  created_at    DateTime       @default(now())
+  uploader      User           @relation(fields: [uploaded_by], references: [id])
+  transaksi     TransaksiKas[]
+
+  @@unique([periode_bulan, periode_tahun])
+}
+
+model TransaksiKas {
+  id            String           @id @default(cuid())
+  laporan_id    String?
+  jenis         JenisTransaksi
+  keterangan    String
+  nominal       Int
+  tanggal       DateTime
+  periode_bulan Int
+  periode_tahun Int
+  created_by    String
+  created_at    DateTime         @default(now())
+  laporan       LaporanKeuangan? @relation(fields: [laporan_id], references: [id])
+  creator       User             @relation(fields: [created_by], references: [id])
+
+  @@index([periode_tahun, periode_bulan])
+}
+
+enum JenisTransaksi {
+  PEMASUKAN
+  PENGELUARAN
+}
+
+model SireneDevice {
+  id                    String        @id @default(cuid())
+  user_id               String
+  kk_id                 String
+  rt_id                 String
+  device_name           String
+  tuya_device_id        String        @unique
+  tuya_access_token     String        @db.Text
+  tuya_refresh_token    String        @db.Text
+  tuya_token_expires_at DateTime
+  is_online             Boolean       @default(false)
+  last_seen_at          DateTime?
+  created_at            DateTime      @default(now())
+  user                  User          @relation(fields: [user_id], references: [id])
+  kk                    KartuKeluarga @relation(fields: [kk_id], references: [id])
+  rt                    RT            @relation(fields: [rt_id], references: [id])
+}
+
+model SireneLog {
+  id                     String       @id @default(cuid())
+  triggered_by_user_id   String
+  rt_id                  String
+  status                 SireneStatus @default(ACTIVE)
+  triggered_at           DateTime     @default(now())
+  deactivated_at         DateTime?
+  deactivated_by_user_id String?
+  rt                     RT           @relation(fields: [rt_id], references: [id])
+  triggered_by           User         @relation("SireneTriggeredBy", fields: [triggered_by_user_id], references: [id])
+  deactivated_by         User?        @relation("SireneDeactivatedBy", fields: [deactivated_by_user_id], references: [id])
+
+  @@index([rt_id, status])
+}
+
+enum SireneStatus {
+  ACTIVE
+  DEACTIVATED
+}
+
+model Pengaduan {
+  id            String              @id @default(cuid())
+  user_id       String
+  target        PengaduanTarget
+  rt_id         String?
+  judul         String
+  isi           String              @db.Text
+  is_anonymous  Boolean             @default(false)
+  status        PengaduanStatus     @default(OPEN)
+  response_text String?
+  responded_by  String?
+  responded_at  DateTime?
+  created_at    DateTime            @default(now())
+  user          User                @relation("PengaduanPelapor", fields: [user_id], references: [id])
+  rt            RT?                 @relation(fields: [rt_id], references: [id])
+  responder     User?               @relation("PengaduanResponder", fields: [responded_by], references: [id])
+  audit_logs    PengaduanAuditLog[]
+}
+
+model PengaduanAuditLog {
+  id                  String    @id @default(cuid())
+  pengaduan_id        String
+  accessed_by_user_id String
+  reason              String?
+  accessed_at         DateTime  @default(now())
+  pengaduan           Pengaduan @relation(fields: [pengaduan_id], references: [id])
+  accessed_by         User      @relation(fields: [accessed_by_user_id], references: [id])
+}
+
+enum PengaduanTarget {
+  RT
+  RW
+}
+
+enum PengaduanStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  DISMISSED
+}

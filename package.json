@@ -1,0 +1,16 @@
+{
+  "name": "desa-apps",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm -w apps/web run dev",
+    "dev:realtime": "npm -w apps/realtime run dev",
+    "build": "npm -w apps/web run build && npm -w apps/realtime run build",
+    "typecheck": "npm -w apps/web run typecheck && npm -w apps/realtime run typecheck",
+    "prisma:generate": "npm -w apps/web run prisma:generate",
+    "prisma:validate": "npm -w apps/web run prisma:validate"
+  }
+}

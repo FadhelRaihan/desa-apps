@@ -1,0 +1,19 @@
+{
+  "name": "Desa Apps",
+  "short_name": "Desa Apps",
+  "description": "Platform layanan digital warga untuk pengajuan surat, sirine darurat, berita, pengaduan, dan transparansi kas.",
+  "start_url": "/masuk",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1D4ED8",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

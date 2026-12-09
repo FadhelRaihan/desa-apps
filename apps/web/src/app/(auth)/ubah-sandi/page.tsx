@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Spinner } from "@/components/ui/spinner";
 
 export default function UbahSandiPage() {
@@ -126,9 +127,8 @@ export default function UbahSandiPage() {
               <FieldLabel htmlFor="newPassword">
                 Kata Sandi Baru (min. 6 karakter)
               </FieldLabel>
-              <Input
+              <PasswordInput
                 id="newPassword"
-                type="password"
                 required
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
@@ -140,9 +140,8 @@ export default function UbahSandiPage() {
               <FieldLabel htmlFor="confirmPassword">
                 Ulangi Kata Sandi Baru
               </FieldLabel>
-              <Input
+              <PasswordInput
                 id="confirmPassword"
-                type="password"
                 required
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}

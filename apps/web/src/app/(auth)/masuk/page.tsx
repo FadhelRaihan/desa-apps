@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 
@@ -32,7 +33,7 @@ export default function MasukPage() {
         redirect: false,
       });
 
-      if (!result || result.error) {
+      if (!result || result.error || result.ok === false) {
         setErrorMessage(
           "Email atau kata sandi belum cocok, atau pendaftaran KK Anda belum disetujui RT dan RW."
         );
@@ -85,10 +86,9 @@ export default function MasukPage() {
 
             <Field data-invalid={Boolean(errorMessage)}>
               <FieldLabel htmlFor="password">Kata Sandi</FieldLabel>
-              <Input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete="current-password"
                 required
                 value={password}

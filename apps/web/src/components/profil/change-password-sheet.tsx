@@ -5,7 +5,7 @@ import { CheckCircle2, KeyRound } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   Sheet,
   SheetContent,
@@ -147,9 +147,8 @@ export function ChangePasswordSheet() {
               <FieldLabel htmlFor="rw-current-password">
                 Kata Sandi Lama
               </FieldLabel>
-              <Input
+              <PasswordInput
                 id="rw-current-password"
-                type="password"
                 autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -161,9 +160,8 @@ export function ChangePasswordSheet() {
               <FieldLabel htmlFor="rw-new-password">
                 Kata Sandi Baru
               </FieldLabel>
-              <Input
+              <PasswordInput
                 id="rw-new-password"
-                type="password"
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -176,9 +174,8 @@ export function ChangePasswordSheet() {
               <FieldLabel htmlFor="rw-confirm-password">
                 Konfirmasi Kata Sandi Baru
               </FieldLabel>
-              <Input
+              <PasswordInput
                 id="rw-confirm-password"
-                type="password"
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

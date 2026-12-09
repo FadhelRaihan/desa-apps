@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/empty";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   Select,
   SelectContent,
@@ -1027,9 +1028,8 @@ export function KeluargaClient({
                         <FieldLabel htmlFor="m-acc-pw">
                           Kata Sandi (min. 6 karakter)
                         </FieldLabel>
-                        <Input
+                        <PasswordInput
                           id="m-acc-pw"
-                          type="password"
                           required
                           value={accountPassword}
                           onChange={(event) =>

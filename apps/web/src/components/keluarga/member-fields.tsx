@@ -5,6 +5,7 @@ import { UserCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   Select,
   SelectContent,
@@ -198,9 +199,8 @@ export function MemberFields({
             <FieldLabel htmlFor={`${idPrefix}-password`}>
               Kata Sandi (min. 6 karakter)
             </FieldLabel>
-            <Input
+            <PasswordInput
               id={`${idPrefix}-password`}
-              type="password"
               required
               value={value.password}
               onChange={(event) => onChange({ password: event.target.value })}

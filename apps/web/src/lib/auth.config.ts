@@ -12,6 +12,7 @@ const PROTECTED_PREFIXES = [
 ];
 
 export const authConfig = {
+  trustHost: true,
   pages: {
     signIn: "/masuk",
   },

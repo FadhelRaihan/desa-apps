@@ -5,6 +5,7 @@ export const { auth: middleware } = NextAuth(authConfig);
 
 export const config = {
   matcher: [
+    "/masuk",
     "/beranda/:path*",
     "/surat/:path*",
     "/pengaduan/:path*",

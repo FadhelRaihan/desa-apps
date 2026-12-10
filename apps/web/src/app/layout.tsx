@@ -15,8 +15,12 @@ export const metadata: Metadata = {
     "Platform layanan warga untuk pengajuan surat, sirine darurat, berita resmi, pengaduan, dan transparansi keuangan.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/icon-192.png",
   },
   appleWebApp: {
     capable: true,

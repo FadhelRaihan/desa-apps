@@ -1,5 +1,11 @@
-const CACHE_NAME = "desa-apps-v1";
-const PRECACHE_URLS = ["/offline.html", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "desa-apps-v2";
+const PRECACHE_URLS = [
+  "/offline.html",
+  "/manifest.json",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+];
 
 function isCacheableOfflinePage(pathname) {
   return (
@@ -13,6 +19,8 @@ function isStaticAsset(pathname) {
   return (
     pathname.startsWith("/_next/static/") ||
     pathname === "/icon.svg" ||
+    pathname === "/icon-192.png" ||
+    pathname === "/icon-512.png" ||
     pathname === "/manifest.json"
   );
 }

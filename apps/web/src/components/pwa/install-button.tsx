@@ -9,6 +9,14 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+declare global {
+  interface Window {
+    __desaDeferredPrompt?: BeforeInstallPromptEvent | null;
+  }
+}
+
+const PROMPT_UPDATED_EVENT = "desa-install-prompt-updated";
+
 interface InstallButtonProps {
   label?: string;
   compact?: boolean;
@@ -25,30 +33,58 @@ export function InstallButton({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Abaikan jika browser tidak mendukung Service Worker
+      });
+    }
+
+    if (window.__desaDeferredPrompt) {
+      setDeferredPrompt(window.__desaDeferredPrompt);
+    }
+
+    const syncPrompt = () => {
+      setDeferredPrompt(window.__desaDeferredPrompt ?? null);
+    };
+
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      window.__desaDeferredPrompt = event as BeforeInstallPromptEvent;
+      window.dispatchEvent(new Event(PROMPT_UPDATED_EVENT));
+    };
+
+    const handleAppInstalled = () => {
+      window.__desaDeferredPrompt = null;
+      window.dispatchEvent(new Event(PROMPT_UPDATED_EVENT));
+      setStatusMessage("Aplikasi berhasil dipasang di perangkat Anda.");
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener(PROMPT_UPDATED_EVENT, syncPrompt);
+
     return () => {
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt
       );
+      window.removeEventListener("appinstalled", handleAppInstalled);
+      window.removeEventListener(PROMPT_UPDATED_EVENT, syncPrompt);
     };
   }, []);
 
   async function handleInstallClick() {
-    if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
+    const activePrompt = deferredPrompt ?? window.__desaDeferredPrompt;
+    if (activePrompt) {
+      await activePrompt.prompt();
+      const choice = await activePrompt.userChoice;
       if (choice.outcome === "accepted") {
         setStatusMessage(
           "Aplikasi mulai dipasang. Periksa layar utama HP Anda."
         );
       }
-      setDeferredPrompt(null);
+      window.__desaDeferredPrompt = null;
+      window.dispatchEvent(new Event(PROMPT_UPDATED_EVENT));
       return;
     }
 

@@ -567,12 +567,15 @@ export function KeluargaClient({
                         {member.hasAccount ? "Punya Akun" : "Data Penduduk"}
                       </CardDescription>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Badge variant={statusBadge.variant}>
-                        {statusBadge.label}
-                      </Badge>
-                      <ChevronRight className="size-4 text-muted-foreground" />
-                    </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Badge variant={statusBadge.variant}>
+                      {member.status_anggota === "PENDING_RT" &&
+                      actorRole === "RT"
+                        ? "Menunggu RW"
+                        : statusBadge.label}
+                    </Badge>
+                    <ChevronRight className="size-4 text-muted-foreground" />
+                  </div>
                   </CardHeader>
                 </Card>
               );
@@ -607,7 +610,11 @@ export function KeluargaClient({
                     variant={req.status === "PENDING_RT" ? "warning" : "danger"}
                     className="shrink-0"
                   >
-                    {req.status === "PENDING_RT" ? "Menunggu RT" : "Ditolak"}
+                    {req.status === "PENDING_RT"
+                      ? actorRole === "RT"
+                        ? "Menunggu RW"
+                        : "Menunggu RT"
+                      : "Ditolak"}
                   </Badge>
                 </CardHeader>
               </Card>
@@ -655,7 +662,9 @@ export function KeluargaClient({
           <SheetHeader className="text-left">
             <SheetTitle>Tambah Anggota Keluarga</SheetTitle>
             <SheetDescription className="text-xs">
-              Menunggu persetujuan Ketua RT sebelum aktif.
+              {actorRole === "RW"
+                ? "Anggota keluarga baru langsung aktif tanpa persetujuan."
+                : `Menunggu persetujuan ${approverLabel} sebelum aktif.`}
             </SheetDescription>
           </SheetHeader>
           <form onSubmit={handleAddMember} className="flex flex-col gap-4 px-4 pb-4">
@@ -669,7 +678,13 @@ export function KeluargaClient({
             />
             <Button type="submit" size="lg" disabled={isBusy} className="w-full">
               {isBusy && <Spinner data-icon="inline-start" />}
-              <span>{isBusy ? "Menyimpan..." : "Kirim ke Ketua RT"}</span>
+              <span>
+                {isBusy
+                  ? "Menyimpan..."
+                  : actorRole === "RW"
+                    ? "Simpan Anggota"
+                    : `Kirim ke ${approverLabel}`}
+              </span>
             </Button>
           </form>
         </SheetContent>
@@ -684,7 +699,9 @@ export function KeluargaClient({
           <SheetHeader className="text-left">
             <SheetTitle>Edit Data KK</SheetTitle>
             <SheetDescription className="text-xs">
-              Perubahan berlaku setelah disetujui Ketua RT.
+              {actorRole === "RW"
+                ? "Perubahan data KK langsung tersimpan."
+                : `Perubahan berlaku setelah disetujui ${approverLabel}.`}
             </SheetDescription>
           </SheetHeader>
           <form
@@ -1064,8 +1081,9 @@ export function KeluargaClient({
                     <Alert variant="warning">
                       <Trash2 />
                       <AlertDescription className="text-xs">
-                        Anggota akan diarsipkan dari KK aktif dan akunnya
-                        dinonaktifkan setelah disetujui Ketua RT.
+                        {actorRole === "RW"
+                          ? "Anggota akan langsung diarsipkan dan akunnya dinonaktifkan."
+                          : `Anggota akan diarsipkan dari KK aktif dan akunnya dinonaktifkan setelah disetujui ${approverLabel}.`}
                       </AlertDescription>
                     </Alert>
 

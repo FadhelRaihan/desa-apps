@@ -185,7 +185,8 @@ export function EditProfileSheet({ profile, actorRole }: EditProfileSheetProps) 
             <Alert variant="warning">
               <Clock />
               <AlertDescription className="text-xs">
-                Pengajuan ubah data Anda sedang menunggu persetujuan Ketua RT.
+                Pengajuan ubah data Anda sedang menunggu persetujuan{" "}
+                {actorRole === "RT" ? "Ketua RW" : "Ketua RT"}.
               </AlertDescription>
             </Alert>
           )}

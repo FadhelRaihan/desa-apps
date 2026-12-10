@@ -271,10 +271,21 @@ export async function listKartuKeluargaForApprover(
   statusFilter?: KKStatus
 ) {
   return prisma.kartuKeluarga.findMany({
-    where: {
-      rt_id: actor.role === "RT" ? actor.rtId : undefined,
-      status: statusFilter,
-    },
+    where:
+      actor.role === "RT"
+        ? {
+            rt_id: actor.rtId,
+            ...(statusFilter ? { status: statusFilter } : {}),
+            OR: [{ status: "PENDING_RT" }, { rt_approved_by: actor.id }],
+          }
+        : {
+            ...(statusFilter ? { status: statusFilter } : {}),
+            OR: [
+              { status: { in: ["PENDING_RT", "APPROVED_RT"] } },
+              { rw_approved_by: actor.id },
+              { status: "REJECTED" },
+            ],
+          },
     orderBy: [{ created_at: "desc" }],
     select: {
       id: true,

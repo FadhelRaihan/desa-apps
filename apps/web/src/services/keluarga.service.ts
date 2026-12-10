@@ -304,12 +304,19 @@ export async function listPendingMembersForApprover(actor: SessionActor) {
   return prisma.user.findMany({
     where: {
       kk: { status: "APPROVED" },
-      status_anggota: { in: ["PENDING_RT", "REJECTED"] },
       ...(actor.role === "RT"
         ? { rt_id: actor.rtId, kk_id: { not: actor.kkId } }
         : {}),
+      OR: [
+        { status_anggota: "PENDING_RT" },
+        { member_approved_by: actor.id },
+      ],
     },
-    orderBy: [{ status_anggota: "asc" }, { created_at: "desc" }],
+    orderBy: [
+      { status_anggota: "asc" },
+      { member_approved_at: "desc" },
+      { created_at: "desc" },
+    ],
     select: {
       id: true,
       nama_lengkap: true,

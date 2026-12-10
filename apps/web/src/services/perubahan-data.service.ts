@@ -481,8 +481,11 @@ export async function listChangeRequestsForApprover(actor: SessionActor) {
             rt_id: actor.rtId,
             requested_by: { not: actor.id },
             kk_id: { not: actor.kkId },
+            OR: [{ status: "PENDING_RT" }, { approved_by: actor.id }],
           }
-        : undefined,
+        : {
+            OR: [{ status: "PENDING_RT" }, { approved_by: actor.id }],
+          },
     orderBy: [{ status: "asc" }, { created_at: "desc" }],
     select: {
       id: true,

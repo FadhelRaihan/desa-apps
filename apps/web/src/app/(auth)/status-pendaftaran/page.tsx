@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,7 +72,7 @@ function StatusPendaftaranContent() {
 
   const [query, setQuery] = useState(initialNoKk);
   const [result, setResult] = useState<KkStatusData | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [isLoading, setIsLoading] = useState(false);
 
   const checkStatus = useCallback(async (keyword: string) => {
@@ -122,7 +123,7 @@ function StatusPendaftaranContent() {
   const StatusIcon = statusMeta?.icon ?? Clock;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 py-5">
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 pt-5 pb-24">
       <div className="mb-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
           <Link href="/masuk">

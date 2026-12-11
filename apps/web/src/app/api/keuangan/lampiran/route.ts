@@ -12,7 +12,7 @@ export async function POST(request: Request) {
     if (!(file instanceof File)) {
       throw new AppError(
         400,
-        "Pilih berkas PDF laporan keuangan terlebih dahulu.",
+        "Pilih berkas lampiran keuangan (PDF, JPG, atau PNG) terlebih dahulu.",
         "FILE_REQUIRED"
       );
     }

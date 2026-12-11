@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Plus, Trash2, XCircle } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { DesaAppsLogo } from "@/components/brand/desa-apps-logo";
 import {
   createEmptyMemberForm,
@@ -47,7 +48,7 @@ export default function DaftarKkPage() {
   const [members, setMembers] = useState<MemberFormValue[]>([
     createEmptyMemberForm(true),
   ]);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -154,7 +155,7 @@ export default function DaftarKkPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 py-5">
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 pt-5 pb-24">
       <div className="mb-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
           <Link href="/masuk">

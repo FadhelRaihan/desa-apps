@@ -34,3 +34,37 @@ export const uploadLampiranSchema = keuanganPeriodSchema.extend({
 });
 
 export type TransaksiKasInput = z.infer<typeof transaksiKasSchema>;
+
+export async function parseTransaksiRequestBody(request: Request): Promise<{
+  input: TransaksiKasInput;
+  file: File | null;
+  removeLampiran: boolean;
+}> {
+  const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await request.formData();
+    const input = transaksiKasSchema.parse({
+      jenis: formData.get("jenis"),
+      keterangan: formData.get("keterangan"),
+      nominal: formData.get("nominal"),
+      tanggal: formData.get("tanggal"),
+    });
+    const rawFile = formData.get("file");
+    const file =
+      rawFile instanceof File && (rawFile.size > 0 || rawFile.name.trim().length > 0)
+        ? rawFile
+        : null;
+    const removeLampiran = formData.get("removeLampiran") === "true";
+
+    return { input, file, removeLampiran };
+  }
+
+  const body = (await request.json()) as Record<string, unknown>;
+  const input = transaksiKasSchema.parse(body);
+  return {
+    input,
+    file: null,
+    removeLampiran: body?.removeLampiran === true,
+  };
+}

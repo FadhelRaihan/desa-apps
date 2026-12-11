@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { formatDateTimeId, formatSuratStatus } from "@/lib/format-surat";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import type { SuratItemDto } from "@/services/surat.service";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -200,19 +201,19 @@ export function SuratDetailClient({
 }: SuratDetailClientProps) {
   const router = useRouter();
   const [surat, setSurat] = useState<SuratItemDto>(initialSurat);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
   const [isActionLoading, setIsActionLoading] = useState(false);
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
-  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [rejectError, setRejectError] = useAutoDismissFeedback<string>();
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useAutoDismissFeedback<string>();
 
   useEffect(() => {
     setSurat(initialSurat);
@@ -582,7 +583,7 @@ export function SuratDetailClient({
       <Sheet open={rejectOpen} onOpenChange={setRejectOpen}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>Tolak Pengajuan Surat</SheetTitle>
@@ -632,7 +633,7 @@ export function SuratDetailClient({
       <Sheet open={uploadOpen} onOpenChange={setUploadOpen}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>Unggah Surat Selesai</SheetTitle>

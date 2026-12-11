@@ -1,15 +1,17 @@
+import crypto from "node:crypto";
 import type { JenisTransaksi, Prisma } from "@prisma/client";
 import { AppError } from "@/lib/api-response";
-import { getNamaBulan } from "@/lib/format-keuangan";
+import { formatRupiah, getNamaBulan } from "@/lib/format-keuangan";
 import {
   deletePublicObject,
   toPublicMediaUrl,
   uploadPublicObject,
-  validateUploadedPdf,
+  validateUploadedDocument,
 } from "@/lib/minio";
 import { prisma } from "@/lib/prisma";
 import type { SessionActor } from "@/lib/rbac";
 import type { TransaksiKasInput } from "@/lib/validators/keuangan";
+import { sendPushToAllActiveWarga } from "@/lib/web-push";
 
 const TRANSAKSI_SELECT = {
   id: true,
@@ -20,6 +22,7 @@ const TRANSAKSI_SELECT = {
   tanggal: true,
   periode_bulan: true,
   periode_tahun: true,
+  lampiran_url: true,
   created_by: true,
   created_at: true,
   creator: {
@@ -43,6 +46,7 @@ export interface TransaksiKasDto {
   tanggal: string;
   periode_bulan: number;
   periode_tahun: number;
+  lampiran_url: string | null;
   created_at: string;
   creator: {
     id: string;
@@ -78,6 +82,7 @@ function serializeTransaksi(row: TransaksiRow): TransaksiKasDto {
     tanggal: row.tanggal.toISOString(),
     periode_bulan: row.periode_bulan,
     periode_tahun: row.periode_tahun,
+    lampiran_url: toPublicMediaUrl(row.lampiran_url),
     created_at: row.created_at.toISOString(),
     creator: row.creator,
   };
@@ -182,9 +187,28 @@ export async function getLaporanKeuangan(
   };
 }
 
+async function uploadTransaksiLampiranFile(
+  file: File,
+  bulan: number,
+  tahun: number
+): Promise<string> {
+  const validated = await validateUploadedDocument(file);
+  const monthPad = String(bulan).padStart(2, "0");
+  const objectKey = `keuangan/transaksi/${tahun}-${monthPad}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${validated.ext}`;
+
+  await uploadPublicObject({
+    key: objectKey,
+    body: validated.buffer,
+    contentType: validated.contentType,
+  });
+
+  return objectKey;
+}
+
 export async function createTransaksiKas(
   actor: SessionActor,
-  input: TransaksiKasInput
+  input: TransaksiKasInput,
+  file?: File | null
 ): Promise<TransaksiKasDto> {
   assertBendahara(actor);
   const { date, bulan, tahun } = parseDateOnlyUtc(input.tanggal);
@@ -199,18 +223,43 @@ export async function createTransaksiKas(
     select: { id: true },
   });
 
-  const created = await prisma.transaksiKas.create({
-    data: {
-      laporan_id: existingLaporan?.id ?? null,
-      jenis: input.jenis,
-      keterangan: input.keterangan,
-      nominal: input.nominal,
-      tanggal: date,
-      periode_bulan: bulan,
-      periode_tahun: tahun,
-      created_by: actor.id,
-    },
-    select: TRANSAKSI_SELECT,
+  let lampiranKey: string | null = null;
+  if (file) {
+    lampiranKey = await uploadTransaksiLampiranFile(file, bulan, tahun);
+  }
+
+  let created: TransaksiRow;
+  try {
+    created = await prisma.transaksiKas.create({
+      data: {
+        laporan_id: existingLaporan?.id ?? null,
+        jenis: input.jenis,
+        keterangan: input.keterangan,
+        nominal: input.nominal,
+        tanggal: date,
+        periode_bulan: bulan,
+        periode_tahun: tahun,
+        lampiran_url: lampiranKey,
+        created_by: actor.id,
+      },
+      select: TRANSAKSI_SELECT,
+    });
+  } catch (error) {
+    if (lampiranKey) {
+      await deletePublicObject(lampiranKey);
+    }
+    throw error;
+  }
+
+  const jenisLabel =
+    created.jenis === "PEMASUKAN" ? "Pemasukan Kas RW" : "Pengeluaran Kas RW";
+  void sendPushToAllActiveWarga({
+    title: jenisLabel,
+    body: `${created.keterangan} · ${formatRupiah(created.nominal)} (${getNamaBulan(created.periode_bulan)} ${created.periode_tahun})`,
+    url: "/keuangan",
+    tag: `keuangan-transaksi-${created.id}`,
+  }).catch((err) => {
+    console.error("[WebPush] Gagal mengirim notif transaksi kas:", err);
   });
 
   return serializeTransaksi(created);
@@ -219,13 +268,17 @@ export async function createTransaksiKas(
 export async function updateTransaksiKas(
   id: string,
   actor: SessionActor,
-  input: TransaksiKasInput
+  input: TransaksiKasInput,
+  options?: {
+    file?: File | null;
+    removeLampiran?: boolean;
+  }
 ): Promise<TransaksiKasDto> {
   assertBendahara(actor);
 
   const existing = await prisma.transaksiKas.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, lampiran_url: true },
   });
   if (!existing) {
     throw new AppError(404, "Transaksi kas tidak ditemukan.", "NOT_FOUND");
@@ -242,19 +295,45 @@ export async function updateTransaksiKas(
     select: { id: true },
   });
 
-  const updated = await prisma.transaksiKas.update({
-    where: { id: existing.id },
-    data: {
-      laporan_id: existingLaporan?.id ?? null,
-      jenis: input.jenis,
-      keterangan: input.keterangan,
-      nominal: input.nominal,
-      tanggal: date,
-      periode_bulan: bulan,
-      periode_tahun: tahun,
-    },
-    select: TRANSAKSI_SELECT,
-  });
+  let nextLampiranKey = existing.lampiran_url;
+  let uploadedKey: string | null = null;
+
+  if (options?.file) {
+    uploadedKey = await uploadTransaksiLampiranFile(options.file, bulan, tahun);
+    nextLampiranKey = uploadedKey;
+  } else if (options?.removeLampiran) {
+    nextLampiranKey = null;
+  }
+
+  let updated: TransaksiRow;
+  try {
+    updated = await prisma.transaksiKas.update({
+      where: { id: existing.id },
+      data: {
+        laporan_id: existingLaporan?.id ?? null,
+        jenis: input.jenis,
+        keterangan: input.keterangan,
+        nominal: input.nominal,
+        tanggal: date,
+        periode_bulan: bulan,
+        periode_tahun: tahun,
+        lampiran_url: nextLampiranKey,
+      },
+      select: TRANSAKSI_SELECT,
+    });
+  } catch (error) {
+    if (uploadedKey) {
+      await deletePublicObject(uploadedKey);
+    }
+    throw error;
+  }
+
+  if (
+    existing.lampiran_url &&
+    existing.lampiran_url !== nextLampiranKey
+  ) {
+    await deletePublicObject(existing.lampiran_url);
+  }
 
   return serializeTransaksi(updated);
 }
@@ -267,13 +346,18 @@ export async function deleteTransaksiKas(
 
   const existing = await prisma.transaksiKas.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, lampiran_url: true },
   });
   if (!existing) {
     throw new AppError(404, "Transaksi kas tidak ditemukan.", "NOT_FOUND");
   }
 
   await prisma.transaksiKas.delete({ where: { id: existing.id } });
+
+  if (existing.lampiran_url) {
+    await deletePublicObject(existing.lampiran_url);
+  }
+
   return { deleted: true };
 }
 
@@ -288,9 +372,9 @@ export async function uploadLampiranKeuangan(
 ) {
   assertBendahara(actor);
 
-  const validated = await validateUploadedPdf(params.file);
+  const validated = await validateUploadedDocument(params.file);
   const monthPad = String(params.bulan).padStart(2, "0");
-  const objectKey = `keuangan/${params.tahun}-${monthPad}/${Date.now()}.pdf`;
+  const objectKey = `keuangan/${params.tahun}-${monthPad}/${Date.now()}.${validated.ext}`;
 
   const existing = await prisma.laporanKeuangan.findUnique({
     where: {
@@ -358,6 +442,15 @@ export async function uploadLampiranKeuangan(
   if (existing?.file_url && existing.file_url !== objectKey) {
     await deletePublicObject(existing.file_url);
   }
+
+  void sendPushToAllActiveWarga({
+    title: "Lampiran Keuangan RW Diperbarui",
+    body: `${saved.judul} (${getNamaBulan(params.bulan)} ${params.tahun}) telah diunggah.`,
+    url: "/keuangan",
+    tag: `keuangan-lampiran-${params.tahun}-${params.bulan}`,
+  }).catch((err) => {
+    console.error("[WebPush] Gagal mengirim notif lampiran keuangan:", err);
+  });
 
   return {
     id: saved.id,

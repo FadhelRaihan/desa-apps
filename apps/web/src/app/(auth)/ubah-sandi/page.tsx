@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -15,7 +16,7 @@ export default function UbahSandiPage() {
   const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [submittedApprover, setSubmittedApprover] = useState<"RT" | "RW" | null>(
     null
   );
@@ -68,7 +69,7 @@ export default function UbahSandiPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 py-5">
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-background px-4 pt-5 pb-24">
       <div className="mb-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
           <Link href="/masuk">

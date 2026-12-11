@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { JenisTransaksi } from "@prisma/client";
-import { FileUp, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { ExternalLink, FileText, FileUp, Paperclip, Pencil, Plus, Trash2, Wallet, X } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import {
   formatNominalInput,
   formatRupiah,
@@ -57,7 +58,29 @@ import {
 } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_EXTS = new Set(["pdf", "jpg", "jpeg", "png"]);
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+]);
+
+function validateClientAttachment(file: File): string | null {
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    return "Ukuran berkas maksimal 10MB.";
+  }
+  const ext = file.name.toLowerCase().split(".").pop() ?? "";
+  const mime = file.type.toLowerCase().trim();
+  if (
+    !ALLOWED_ATTACHMENT_EXTS.has(ext) &&
+    !ALLOWED_ATTACHMENT_MIMES.has(mime)
+  ) {
+    return "Format berkas harus PDF, JPG, atau PNG.";
+  }
+  return null;
+}
 
 interface KeuanganCatatClientProps {
   initialData: LaporanKeuanganResponseDto;
@@ -79,10 +102,10 @@ export function KeuanganCatatClient({
   const router = useRouter();
   const [data, setData] = useState<LaporanKeuanganResponseDto>(initialData);
   const [isLoadingPeriod, setIsLoadingPeriod] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   // Transaction sheet state
   const [txSheetOpen, setTxSheetOpen] = useState(false);
@@ -93,15 +116,17 @@ export function KeuanganCatatClient({
   const [tanggal, setTanggal] = useState(
     defaultDateForPeriod(initialData.bulan, initialData.tahun)
   );
+  const [txFile, setTxFile] = useState<File | null>(null);
+  const [removeTxLampiran, setRemoveTxLampiran] = useState(false);
   const [confirmDeleteTx, setConfirmDeleteTx] = useState(false);
-  const [txError, setTxError] = useState<string | null>(null);
+  const [txError, setTxError] = useAutoDismissFeedback<string>();
   const [isBusy, setIsBusy] = useState(false);
 
-  // PDF upload sheet state
+  // Lampiran bulanan sheet state
   const [pdfSheetOpen, setPdfSheetOpen] = useState(false);
   const [pdfJudul, setPdfJudul] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useAutoDismissFeedback<string>();
 
   async function loadPeriod(bulan: number, tahun: number) {
     setIsLoadingPeriod(true);
@@ -138,6 +163,8 @@ export function KeuanganCatatClient({
     setKeterangan("");
     setNominal("");
     setTanggal(defaultDateForPeriod(data.bulan, data.tahun));
+    setTxFile(null);
+    setRemoveTxLampiran(false);
     setConfirmDeleteTx(false);
     setTxError(null);
     setTxSheetOpen(true);
@@ -149,6 +176,8 @@ export function KeuanganCatatClient({
     setKeterangan(item.keterangan);
     setNominal(formatNominalInput(String(item.nominal)));
     setTanggal(toDateInputValue(item.tanggal));
+    setTxFile(null);
+    setRemoveTxLampiran(false);
     setConfirmDeleteTx(false);
     setTxError(null);
     setTxSheetOpen(true);
@@ -186,15 +215,20 @@ export function KeuanganCatatClient({
         : "/api/keuangan/transaksi";
       const method = editingTx ? "PATCH" : "POST";
 
+      const formData = new FormData();
+      formData.append("jenis", jenis);
+      formData.append("keterangan", keterangan.trim());
+      formData.append("nominal", String(parsedNominal));
+      formData.append("tanggal", tanggal);
+      if (txFile) {
+        formData.append("file", txFile);
+      } else if (removeTxLampiran) {
+        formData.append("removeLampiran", "true");
+      }
+
       const response = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jenis,
-          keterangan: keterangan.trim(),
-          nominal: parsedNominal,
-          tanggal,
-        }),
+        body: formData,
       });
       const json = (await response.json()) as { ok: boolean; error?: string };
 
@@ -254,6 +288,23 @@ export function KeuanganCatatClient({
     }
   }
 
+  function handleTxFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    setTxError(null);
+    const file = event.target.files?.[0] ?? null;
+    if (!file) {
+      setTxFile(null);
+      return;
+    }
+    const validationError = validateClientAttachment(file);
+    if (validationError) {
+      setTxFile(null);
+      setTxError(validationError);
+      return;
+    }
+    setTxFile(file);
+    setRemoveTxLampiran(false);
+  }
+
   function handlePdfFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     setPdfError(null);
     const file = event.target.files?.[0] ?? null;
@@ -261,15 +312,10 @@ export function KeuanganCatatClient({
       setPdfFile(null);
       return;
     }
-    if (file.size > MAX_PDF_BYTES) {
+    const validationError = validateClientAttachment(file);
+    if (validationError) {
       setPdfFile(null);
-      setPdfError("Ukuran berkas PDF maksimal 10MB.");
-      return;
-    }
-    const ext = file.name.toLowerCase().split(".").pop() ?? "";
-    if (ext !== "pdf" && file.type !== "application/pdf") {
-      setPdfFile(null);
-      setPdfError("Format berkas harus PDF.");
+      setPdfError(validationError);
       return;
     }
     setPdfFile(file);
@@ -280,7 +326,7 @@ export function KeuanganCatatClient({
     setPdfError(null);
 
     if (!pdfFile) {
-      setPdfError("Pilih berkas PDF terlebih dahulu.");
+      setPdfError("Pilih berkas PDF, JPG, atau PNG terlebih dahulu.");
       return;
     }
 
@@ -301,7 +347,7 @@ export function KeuanganCatatClient({
       const json = (await response.json()) as { ok: boolean; error?: string };
 
       if (!response.ok || !json.ok) {
-        setPdfError(json.error ?? "Gagal mengunggah lampiran PDF.");
+        setPdfError(json.error ?? "Gagal mengunggah lampiran keuangan.");
         return;
       }
 
@@ -309,7 +355,7 @@ export function KeuanganCatatClient({
       await loadPeriod(data.bulan, data.tahun);
       setFeedback({
         type: "success",
-        message: "Lampiran PDF resmi berhasil diperbarui.",
+        message: "Lampiran resmi bulanan berhasil diperbarui.",
       });
     } catch {
       setPdfError("Tidak dapat terhubung ke server.");
@@ -380,7 +426,7 @@ export function KeuanganCatatClient({
           className="min-h-11 min-w-0 w-full"
         >
           <FileUp data-icon="inline-start" />
-          <span className="truncate">Lampiran PDF</span>
+          <span className="truncate">Lampiran Rekap</span>
         </Button>
       </div>
 
@@ -394,7 +440,7 @@ export function KeuanganCatatClient({
           </CardTitle>
           {data.lampiran && (
             <CardDescription className="text-xs">
-              Lampiran PDF resmi tersedia untuk periode ini.
+              Lampiran rekap bulanan tersedia untuk periode ini.
             </CardDescription>
           )}
         </CardHeader>
@@ -434,9 +480,15 @@ export function KeuanganCatatClient({
                       <span className="truncate text-sm font-medium">
                         {item.keterangan}
                       </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatDateId(item.tanggal)}
-                      </span>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>{formatDateId(item.tanggal)}</span>
+                        {item.lampiran_url && (
+                          <span className="inline-flex items-center gap-1 text-primary">
+                            <Paperclip className="size-3" />
+                            <span>Bukti</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <Badge variant={isMasuk ? "success" : "danger"}>
@@ -463,7 +515,7 @@ export function KeuanganCatatClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>
@@ -543,6 +595,50 @@ export function KeuanganCatatClient({
                   />
                 </Field>
               </div>
+
+              <Field>
+                <FieldLabel htmlFor="tx-file">
+                  Lampiran Bukti / Nota (Opsional)
+                </FieldLabel>
+                {editingTx?.lampiran_url && !removeTxLampiran && !txFile && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+                    <a
+                      href={editingTx.lampiran_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-w-0 items-center gap-1.5 font-medium text-primary underline"
+                    >
+                      <FileText className="size-3.5 shrink-0" />
+                      <span className="truncate">Lihat bukti tersimpan</span>
+                      <ExternalLink className="size-3 shrink-0" />
+                    </a>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRemoveTxLampiran(true)}
+                      className="h-7 px-2 text-destructive hover:text-destructive"
+                    >
+                      <X className="size-3.5" />
+                      <span>Hapus</span>
+                    </Button>
+                  </div>
+                )}
+                <Input
+                  id="tx-file"
+                  type="file"
+                  accept=".pdf,image/jpeg,image/png"
+                  onChange={handleTxFileChange}
+                  className="min-h-11 pt-2"
+                />
+                <FieldDescription>
+                  {txFile
+                    ? `Dipilih: ${txFile.name}`
+                    : removeTxLampiran
+                      ? "Lampiran lama akan dihapus saat disimpan."
+                      : "Format PDF, JPG, atau PNG (maks. 10MB)."}
+                </FieldDescription>
+              </Field>
             </FieldGroup>
 
             <div className="flex flex-col gap-2">
@@ -592,12 +688,12 @@ export function KeuanganCatatClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
-            <SheetTitle>Lampiran Resmi (PDF)</SheetTitle>
+            <SheetTitle>Lampiran Rekap Bulanan</SheetTitle>
             <SheetDescription>
-              Periode {getNamaBulan(data.bulan)} {data.tahun}. Berkas baru akan menggantikan lampiran lama.
+              Periode {getNamaBulan(data.bulan)} {data.tahun} (PDF, JPG, atau PNG). Berkas baru akan menggantikan lampiran lama.
             </SheetDescription>
           </SheetHeader>
 
@@ -623,18 +719,18 @@ export function KeuanganCatatClient({
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="pdf-file">Pilih Berkas PDF</FieldLabel>
+                <FieldLabel htmlFor="pdf-file">Pilih Berkas (PDF / Gambar)</FieldLabel>
                 <Input
                   id="pdf-file"
                   type="file"
-                  accept=".pdf,application/pdf"
+                  accept=".pdf,image/jpeg,image/png"
                   onChange={handlePdfFileChange}
                   className="min-h-11 pt-2"
                 />
                 <FieldDescription>
                   {pdfFile
                     ? `Dipilih: ${pdfFile.name}`
-                    : "Format PDF, ukuran maksimal 10MB."}
+                    : "Format PDF, JPG, atau PNG, ukuran maksimal 10MB."}
                 </FieldDescription>
               </Field>
             </FieldGroup>
@@ -652,7 +748,7 @@ export function KeuanganCatatClient({
               ) : (
                 <>
                   <FileUp />
-                  Unggah Lampiran PDF
+                  Unggah Lampiran
                 </>
               )}
             </Button>

@@ -11,6 +11,7 @@ import {
   UserSearch,
 } from "lucide-react";
 import { formatPengaduanStatus } from "@/lib/format-pengaduan";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { formatDateTimeId } from "@/lib/format-surat";
 import type {
   AuditedPelaporIdentity,
@@ -62,10 +63,10 @@ export function PengaduanDetailClient({
 }: PengaduanDetailClientProps) {
   const router = useRouter();
   const [pengaduan, setPengaduan] = useState<PengaduanItemDto>(initialPengaduan);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
   const [isBusy, setIsBusy] = useState(false);
 
   // Respond sheet
@@ -81,12 +82,12 @@ export function PengaduanDetailClient({
   const [responseText, setResponseText] = useState(
     initialPengaduan.response_text ?? ""
   );
-  const [respondError, setRespondError] = useState<string | null>(null);
+  const [respondError, setRespondError] = useAutoDismissFeedback<string>();
 
   // Audit sheet
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditReason, setAuditReason] = useState("");
-  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useAutoDismissFeedback<string>();
   const [auditedIdentity, setAuditedIdentity] =
     useState<AuditedPelaporIdentity | null>(null);
 
@@ -372,7 +373,7 @@ export function PengaduanDetailClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>Tanggapi Pengaduan</SheetTitle>
@@ -459,7 +460,7 @@ export function PengaduanDetailClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>Audit Identitas Pelapor</SheetTitle>

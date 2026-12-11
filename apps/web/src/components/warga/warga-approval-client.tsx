@@ -22,11 +22,8 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import {
-  formatDateId,
-  formatGender,
-  formatHubungan,
-} from "@/lib/format-warga";
+import { formatDateId, formatGender, formatHubungan } from "@/lib/format-warga";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import type {
   DeleteMemberPayload,
   EditKkPayload,
@@ -171,10 +168,10 @@ export function WargaApprovalClient({
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [isBusy, setIsBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   const pendingItems = items.filter((item) => {
     if (actorRole === "RT") {
@@ -694,7 +691,7 @@ export function WargaApprovalClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           {selected?.kind === "kk" && (
             <>

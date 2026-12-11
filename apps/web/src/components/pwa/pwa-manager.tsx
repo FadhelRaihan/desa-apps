@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Bell, Info, WifiOff, X } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -55,7 +56,7 @@ export function PwaManager({ vapidPublicKey }: PwaManagerProps) {
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [pushSupported, setPushSupported] = useState(false);
   const [isSubscribing, setIsSubscribing] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useAutoDismissFeedback<string>();
 
   useEffect(() => {
     setIsMounted(true);

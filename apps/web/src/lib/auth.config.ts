@@ -49,10 +49,6 @@ export const authConfig = {
         return false;
       }
 
-      if (isLoggedIn && nextUrl.pathname === "/masuk") {
-        return Response.redirect(new URL("/beranda", nextUrl));
-      }
-
       return true;
     },
   },

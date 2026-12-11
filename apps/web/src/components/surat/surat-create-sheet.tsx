@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Send } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import type { JenisSuratOption } from "@/services/surat.service";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export function SuratCreateSheet({
     jenisSuratList[0]?.id ?? ""
   );
   const [keperluan, setKeperluan] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const selectedJenis = jenisSuratList.find((item) => item.id === jenisSuratId);
@@ -118,7 +119,7 @@ export function SuratCreateSheet({
 
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+        className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
       >
         <SheetHeader>
           <SheetTitle>Ajukan Surat</SheetTitle>

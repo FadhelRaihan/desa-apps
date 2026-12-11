@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, FileText, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ExternalLink, FileText, ImageIcon, Paperclip, Wallet } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { formatRupiah, NAMA_BULAN } from "@/lib/format-keuangan";
 import { formatDateId } from "@/lib/format-warga";
 import type { LaporanKeuanganResponseDto } from "@/services/keuangan.service";
@@ -15,6 +16,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Empty,
   EmptyDescription,
@@ -33,6 +41,10 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
+function isImageUrl(url: string): boolean {
+  return /\.(jpg|jpeg|png)$/i.test(url);
+}
+
 interface KeuanganClientProps {
   initialData: LaporanKeuanganResponseDto;
   yearOptions: number[];
@@ -45,7 +57,11 @@ export function KeuanganClient({
   const [data, setData] = useState<LaporanKeuanganResponseDto>(initialData);
   const [filterTab, setFilterTab] = useState<"ALL" | "PEMASUKAN" | "PENGELUARAN">("ALL");
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    title: string;
+    url: string;
+  } | null>(null);
 
   async function loadPeriod(nextBulan: number, nextTahun: number) {
     setErrorMessage(null);
@@ -168,18 +184,34 @@ export function KeuanganClient({
             </Card>
           </div>
 
-          {data.lampiran && (
-            <Button asChild variant="outline" className="min-h-11 w-full">
-              <a
-                href={data.lampiran.file_url}
-                target="_blank"
-                rel="noopener noreferrer"
+          {data.lampiran &&
+            (isImageUrl(data.lampiran.file_url) ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  setPreviewAttachment({
+                    title: data.lampiran!.judul,
+                    url: data.lampiran!.file_url,
+                  })
+                }
+                className="min-h-11 w-full"
               >
-                <FileText />
-                Lihat Lampiran Resmi (PDF)
-              </a>
-            </Button>
-          )}
+                <ImageIcon />
+                Lihat Lampiran Rekap Resmi
+              </Button>
+            ) : (
+              <Button asChild variant="outline" className="min-h-11 w-full">
+                <a
+                  href={data.lampiran.file_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <FileText />
+                  Lihat Lampiran Rekap (PDF)
+                </a>
+              </Button>
+            ))}
 
           <Tabs
             value={filterTab}
@@ -216,25 +248,71 @@ export function KeuanganClient({
             <div className="flex flex-col gap-2">
               {filteredTransaksi.map((item) => {
                 const isMasuk = item.jenis === "PEMASUKAN";
+                const attachmentUrl = item.lampiran_url;
+                const attachmentIsImage = attachmentUrl
+                  ? isImageUrl(attachmentUrl)
+                  : false;
+
                 return (
                   <Card key={item.id} className="py-3">
-                    <CardContent className="flex items-center justify-between gap-3 px-3.5">
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate text-sm font-medium">
-                          {item.keterangan}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatDateId(item.tanggal)} ·{" "}
-                          {isMasuk ? "Pemasukan" : "Pengeluaran"}
-                        </span>
+                    <CardContent className="flex flex-col gap-2 px-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="truncate text-sm font-medium">
+                            {item.keterangan}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDateId(item.tanggal)} ·{" "}
+                            {isMasuk ? "Pemasukan" : "Pengeluaran"}
+                          </span>
+                        </div>
+                        <Badge
+                          variant={isMasuk ? "success" : "danger"}
+                          className="shrink-0 font-semibold"
+                        >
+                          {isMasuk ? "+" : "-"}
+                          {formatRupiah(item.nominal)}
+                        </Badge>
                       </div>
-                      <Badge
-                        variant={isMasuk ? "success" : "danger"}
-                        className="shrink-0 font-semibold"
-                      >
-                        {isMasuk ? "+" : "-"}
-                        {formatRupiah(item.nominal)}
-                      </Badge>
+
+                      {attachmentUrl && (
+                        <div className="flex items-center justify-end border-t pt-2">
+                          {attachmentIsImage ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setPreviewAttachment({
+                                  title: item.keterangan,
+                                  url: attachmentUrl,
+                                })
+                              }
+                              className="h-7 gap-1.5 px-2 text-xs text-primary"
+                            >
+                              <Paperclip className="size-3.5" />
+                              <span>Lihat Bukti Foto</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              asChild
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1.5 px-2 text-xs text-primary"
+                            >
+                              <a
+                                href={attachmentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <Paperclip className="size-3.5" />
+                                <span>Lihat Bukti PDF</span>
+                                <ExternalLink className="size-3" />
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 );
@@ -243,6 +321,44 @@ export function KeuanganClient({
           )}
         </>
       )}
+
+      <Dialog
+        open={Boolean(previewAttachment)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewAttachment(null);
+        }}
+      >
+        <DialogContent className="max-w-md p-3">
+          {previewAttachment && (
+            <>
+              <DialogHeader className="text-left">
+                <DialogTitle className="truncate text-sm">
+                  Bukti Transaksi
+                </DialogTitle>
+                <DialogDescription className="truncate text-xs">
+                  {previewAttachment.title}
+                </DialogDescription>
+              </DialogHeader>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewAttachment.url}
+                alt={previewAttachment.title}
+                className="max-h-[70dvh] w-full rounded-md object-contain"
+              />
+              <Button asChild variant="outline" size="sm" className="w-full">
+                <a
+                  href={previewAttachment.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink />
+                  <span>Buka Ukuran Asli</span>
+                </a>
+              </Button>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

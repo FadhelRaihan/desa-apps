@@ -5,6 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
 import { revokeAllUserSessions } from "@/lib/redis";
 import type { CreatePerubahanDataInput } from "@/lib/validators/perubahan-data";
+import { sendPushToRoles, sendPushToUsers } from "@/lib/web-push";
+
+const JENIS_PERUBAHAN_LABEL: Record<JenisPerubahanData, string> = {
+  EDIT_PRIBADI: "Perubahan Data Pribadi",
+  EDIT_KK: "Perubahan Data KK",
+  EDIT_ANGGOTA: "Perubahan Data Anggota KK",
+  HAPUS_ANGGOTA: "Penghapusan Anggota KK",
+};
 
 export interface MemberSnapshot {
   nama_lengkap: string;
@@ -100,17 +108,19 @@ async function applyChangeRequestPayload(
 
 async function submitOrAutoApproveChangeRequest(params: {
   actor: SessionActor;
+  requesterName: string;
   jenis: JenisPerubahanData;
   kkId: string;
   rtId: string;
   targetUserId: string | null;
   payload: unknown;
 }) {
-  const { actor, jenis, kkId, rtId, targetUserId, payload } = params;
+  const { actor, requesterName, jenis, kkId, rtId, targetUserId, payload } =
+    params;
   const isRw = actor.role === "RW";
 
   if (!isRw) {
-    return prisma.permintaanPerubahanData.create({
+    const created = await prisma.permintaanPerubahanData.create({
       data: {
         jenis,
         kk_id: kkId,
@@ -121,6 +131,22 @@ async function submitOrAutoApproveChangeRequest(params: {
       },
       select: { id: true, jenis: true, status: true, created_at: true },
     });
+
+    const pushPayload = {
+      title: JENIS_PERUBAHAN_LABEL[jenis],
+      body: `${requesterName} mengajukan ${JENIS_PERUBAHAN_LABEL[jenis].toLowerCase()}.`,
+      url: "/warga",
+      tag: `perubahan-data-${created.id}`,
+    };
+    void (
+      actor.role === "RT"
+        ? sendPushToRoles(["RW"], pushPayload)
+        : sendPushToRoles(["RT"], pushPayload, rtId)
+    ).catch((err) => {
+      console.error("[WebPush] Gagal mengirim notif perubahan data:", err);
+    });
+
+    return created;
   }
 
   const now = new Date();
@@ -246,6 +272,7 @@ export async function createChangeRequest(
 
     return submitOrAutoApproveChangeRequest({
       actor,
+      requesterName: currentUser.nama_lengkap,
       jenis: "EDIT_PRIBADI",
       kkId: currentUser.kk.id,
       rtId: currentUser.rt_id,
@@ -304,6 +331,7 @@ export async function createChangeRequest(
 
     return submitOrAutoApproveChangeRequest({
       actor,
+      requesterName: currentUser.nama_lengkap,
       jenis: "EDIT_KK",
       kkId: currentUser.kk.id,
       rtId: currentUser.rt_id,
@@ -393,6 +421,7 @@ export async function createChangeRequest(
 
     return submitOrAutoApproveChangeRequest({
       actor,
+      requesterName: currentUser.nama_lengkap,
       jenis: "EDIT_ANGGOTA",
       kkId: currentUser.kk.id,
       rtId: currentUser.rt_id,
@@ -428,6 +457,7 @@ export async function createChangeRequest(
 
   return submitOrAutoApproveChangeRequest({
     actor,
+    requesterName: currentUser.nama_lengkap,
     jenis: "HAPUS_ANGGOTA",
     kkId: currentUser.kk.id,
     rtId: currentUser.rt_id,
@@ -569,7 +599,7 @@ export async function resolveChangeRequest(
       );
     }
 
-    return prisma.permintaanPerubahanData.update({
+    const rejected = await prisma.permintaanPerubahanData.update({
       where: { id: requestId },
       data: {
         status: "REJECTED",
@@ -579,6 +609,17 @@ export async function resolveChangeRequest(
       },
       select: { id: true, status: true, rejected_reason: true, resolved_at: true },
     });
+
+    void sendPushToUsers([request.requested_by], {
+      title: `${JENIS_PERUBAHAN_LABEL[request.jenis]} Ditolak`,
+      body: `Pengajuan Anda ditolak: ${rejectedReason.trim()}`,
+      url: request.jenis === "EDIT_PRIBADI" ? "/profil" : "/profil/keluarga",
+      tag: `perubahan-data-status-${request.id}`,
+    }).catch((err) => {
+      console.error("[WebPush] Gagal mengirim notif tolak perubahan data:", err);
+    });
+
+    return rejected;
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -605,6 +646,15 @@ export async function resolveChangeRequest(
   if (request.jenis === "HAPUS_ANGGOTA" && request.target_user_id) {
     await revokeAllUserSessions(request.target_user_id);
   }
+
+  void sendPushToUsers([request.requested_by], {
+    title: `${JENIS_PERUBAHAN_LABEL[request.jenis]} Disetujui`,
+    body: `Pengajuan ${JENIS_PERUBAHAN_LABEL[request.jenis].toLowerCase()} Anda telah disetujui.`,
+    url: request.jenis === "EDIT_PRIBADI" ? "/profil" : "/profil/keluarga",
+    tag: `perubahan-data-status-${request.id}`,
+  }).catch((err) => {
+    console.error("[WebPush] Gagal mengirim notif setuju perubahan data:", err);
+  });
 
   return result;
 }

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Newspaper, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { formatDateId } from "@/lib/format-warga";
 import type { BeritaItemDto } from "@/services/berita.service";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -49,10 +50,10 @@ interface BeritaManageClientProps {
 export function BeritaManageClient({ initialItems }: BeritaManageClientProps) {
   const router = useRouter();
   const [items, setItems] = useState<BeritaItemDto[]>(initialItems);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<BeritaItemDto | null>(null);
@@ -64,7 +65,7 @@ export function BeritaManageClient({ initialItems }: BeritaManageClientProps) {
   const [galeriFiles, setGaleriFiles] = useState<File[]>([]);
   const [removedGaleriUrls, setRemovedGaleriUrls] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useAutoDismissFeedback<string>();
   const [isBusy, setIsBusy] = useState(false);
 
   async function refreshList() {
@@ -342,7 +343,7 @@ export function BeritaManageClient({ initialItems }: BeritaManageClientProps) {
       <Sheet open={sheetOpen} onOpenChange={handleSheetOpenChange}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader>
             <SheetTitle>

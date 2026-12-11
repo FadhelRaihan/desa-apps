@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, KeyRound } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -22,10 +23,10 @@ export function ChangePasswordSheet() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen && isSubmitting) {
@@ -125,7 +126,7 @@ export function ChangePasswordSheet() {
 
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+        className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
       >
         <SheetHeader>
           <SheetTitle>Ganti Kata Sandi</SheetTitle>

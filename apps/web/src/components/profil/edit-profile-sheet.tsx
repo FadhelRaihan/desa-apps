@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { useRouter } from "next/navigation";
 import type {
   JenisKelamin,
@@ -65,10 +66,18 @@ export function EditProfileSheet({ profile, actorRole }: EditProfileSheetProps) 
   );
   const [noHp, setNoHp] = useState(profile.no_hp ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
+  const submitLabel =
+    actorRole === "RW"
+      ? "Simpan Perubahan"
+      : actorRole === "RT"
+        ? "Ajukan ke RW"
+        : "Ajukan ke RT";
+  const pendingButtonLabel =
+    actorRole === "RT" ? "Menunggu Persetujuan RW" : "Menunggu Persetujuan RT";
 
   const hasPending = profile.pendingEditStatus === "PENDING_RT";
 
@@ -149,7 +158,7 @@ export function EditProfileSheet({ profile, actorRole }: EditProfileSheetProps) 
 
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+        className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
       >
         <SheetHeader className="text-left">
           <div className="flex items-center gap-2">
@@ -254,7 +263,7 @@ export function EditProfileSheet({ profile, actorRole }: EditProfileSheetProps) 
                 >
                   <Pencil data-icon="inline-start" />
                   <span>
-                    {hasPending ? "Menunggu Persetujuan RT" : "Ajukan Ubah Data"}
+                    {hasPending ? pendingButtonLabel : "Ajukan Ubah Data"}
                   </span>
                 </Button>
               </SheetFooter>
@@ -348,7 +357,7 @@ export function EditProfileSheet({ profile, actorRole }: EditProfileSheetProps) 
                 </Button>
                 <Button type="submit" disabled={isSubmitting}>
                   {isSubmitting && <Spinner data-icon="inline-start" />}
-                  <span>{isSubmitting ? "Mengirim..." : "Kirim ke RT"}</span>
+                  <span>{isSubmitting ? "Menyimpan..." : submitLabel}</span>
                 </Button>
               </div>
             </form>

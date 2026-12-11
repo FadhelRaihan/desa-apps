@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { PengaduanTarget } from "@prisma/client";
 import { Plus, Send } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -41,7 +42,7 @@ export function PengaduanCreateSheet({
   const [judul, setJudul] = useState("");
   const [isi, setIsi] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   function handleOpenChange(nextOpen: boolean) {
@@ -114,7 +115,7 @@ export function PengaduanCreateSheet({
 
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+        className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
       >
         <SheetHeader>
           <SheetTitle>Buat Pengaduan</SheetTitle>

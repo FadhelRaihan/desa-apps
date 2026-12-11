@@ -3,6 +3,29 @@ import bcrypt from "bcryptjs";
 import { AppError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
+import { sendPushToRoles, sendPushToUsers, type PushPayload } from "@/lib/web-push";
+
+function notifyKepalaKeluarga(kkId: string, payload: PushPayload) {
+  void prisma.user
+    .findMany({
+      where: {
+        kk_id: kkId,
+        hubungan_kk: "KEPALA_KELUARGA",
+        is_active: true,
+        status_anggota: "APPROVED",
+      },
+      select: { id: true },
+    })
+    .then((heads) =>
+      sendPushToUsers(
+        heads.map((h) => h.id),
+        payload
+      )
+    )
+    .catch((err) => {
+      console.error("[WebPush] Gagal mengirim notif Kepala Keluarga:", err);
+    });
+}
 
 const BCRYPT_ROUNDS = 12;
 
@@ -106,6 +129,7 @@ export async function addFamilyMember(
     where: { id: actor.id },
     select: {
       id: true,
+      nama_lengkap: true,
       hubungan_kk: true,
       kk: { select: { id: true, rt_id: true, status: true } },
     },
@@ -201,6 +225,22 @@ export async function addFamilyMember(
       status_anggota: true,
     },
   });
+
+  if (!isRw) {
+    const pushPayload = {
+      title: "Pengajuan Anggota KK Baru",
+      body: `${currentUser.nama_lengkap} menambahkan ${created.nama_lengkap} ke daftar keluarga.`,
+      url: "/warga",
+      tag: `anggota-baru-${created.id}`,
+    };
+    void (
+      actor.role === "RT"
+        ? sendPushToRoles(["RW"], pushPayload)
+        : sendPushToRoles(["RT"], pushPayload, currentUser.kk.rt_id)
+    ).catch((err) => {
+      console.error("[WebPush] Gagal mengirim notif anggota baru:", err);
+    });
+  }
 
   return created;
 }
@@ -343,6 +383,7 @@ export async function approvePendingMember(
     where: { id: memberId },
     select: {
       id: true,
+      nama_lengkap: true,
       kk_id: true,
       rt_id: true,
       status_anggota: true,
@@ -386,7 +427,7 @@ export async function approvePendingMember(
     );
   }
 
-  return prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: memberId },
     data: {
       status_anggota: "APPROVED",
@@ -402,6 +443,15 @@ export async function approvePendingMember(
       member_approved_at: true,
     },
   });
+
+  notifyKepalaKeluarga(member.kk_id, {
+    title: "Anggota Keluarga Disetujui",
+    body: `${member.nama_lengkap} telah disetujui dan terdaftar di KK Anda.`,
+    url: "/profil/keluarga",
+    tag: `anggota-approved-${member.id}`,
+  });
+
+  return updated;
 }
 
 export async function rejectPendingMember(
@@ -413,6 +463,7 @@ export async function rejectPendingMember(
     where: { id: memberId },
     select: {
       id: true,
+      nama_lengkap: true,
       kk_id: true,
       rt_id: true,
       status_anggota: true,
@@ -448,7 +499,7 @@ export async function rejectPendingMember(
     );
   }
 
-  return prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: memberId },
     data: {
       status_anggota: "REJECTED",
@@ -463,4 +514,13 @@ export async function rejectPendingMember(
       member_rejected_reason: true,
     },
   });
+
+  notifyKepalaKeluarga(member.kk_id, {
+    title: "Pengajuan Anggota KK Ditolak",
+    body: `${member.nama_lengkap} ditolak: ${reason.trim()}`,
+    url: "/profil/keluarga",
+    tag: `anggota-rejected-${member.id}`,
+  });
+
+  return updated;
 }

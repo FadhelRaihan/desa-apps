@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { CheckCircle2, ChevronRight, UserCog, XCircle } from "lucide-react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,10 +73,10 @@ export function KelolaPengurusClient({
   const [activeUser, setActiveUser] = useState<PengurusUserDto | null>(null);
   const [draftRole, setDraftRole] = useState<Exclude<Role, "RW">>("WARGA");
   const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   const filteredUsers = users.filter((user) => {
     const keyword = search.trim().toLowerCase();
@@ -238,7 +239,7 @@ export function KelolaPengurusClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           {activeUser && (
             <>

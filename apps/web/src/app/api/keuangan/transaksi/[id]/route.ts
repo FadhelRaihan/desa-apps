@@ -1,6 +1,6 @@
 import { handleApiError, jsonSuccess } from "@/lib/api-response";
 import { requireRoles } from "@/lib/rbac";
-import { transaksiKasSchema } from "@/lib/validators/keuangan";
+import { parseTransaksiRequestBody } from "@/lib/validators/keuangan";
 import {
   deleteTransaksiKas,
   updateTransaksiKas,
@@ -13,10 +13,13 @@ export async function PATCH(
   try {
     const actor = await requireRoles(["BENDAHARA"]);
     const { id } = await context.params;
-    const body = await request.json();
-    const input = transaksiKasSchema.parse(body);
+    const { input, file, removeLampiran } =
+      await parseTransaksiRequestBody(request);
 
-    const updated = await updateTransaksiKas(id, actor, input);
+    const updated = await updateTransaksiKas(id, actor, input, {
+      file,
+      removeLampiran,
+    });
     return jsonSuccess(updated);
   } catch (error) {
     return handleApiError(error);

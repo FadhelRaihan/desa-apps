@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { useRouter } from "next/navigation";
 import type {
   HubunganKK,
@@ -140,6 +141,11 @@ export function KeluargaClient({
   initialChangeRequests,
 }: KeluargaClientProps) {
   const approverLabel = actorRole === "RT" ? "Ketua RW" : "Ketua RT";
+  const shortApproverLabel = actorRole === "RT" ? "RW" : "RT";
+  const submitChangeLabel =
+    actorRole === "RW" ? "Simpan Perubahan" : `Ajukan ke ${shortApproverLabel}`;
+  const submitDeleteLabel =
+    actorRole === "RW" ? "Hapus & Arsipkan" : `Ajukan ke ${shortApproverLabel}`;
   const router = useRouter();
   const [family, setFamily] = useState<FamilyDataDto>(initialFamily);
   const [changeRequests, setChangeRequests] = useState<
@@ -182,10 +188,10 @@ export function KeluargaClient({
   const [keteranganHapus, setKeteranganHapus] = useState("");
 
   const [isBusy, setIsBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{
+  const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
-  } | null>(null);
+  }>();
 
   const visibleChangeRequests = changeRequests.filter(
     (req) => req.status === "PENDING_RT" || req.status === "REJECTED"
@@ -657,7 +663,7 @@ export function KeluargaClient({
       <Sheet open={addSheetOpen} onOpenChange={setAddSheetOpen}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader className="text-left">
             <SheetTitle>Tambah Anggota Keluarga</SheetTitle>
@@ -694,7 +700,7 @@ export function KeluargaClient({
       <Sheet open={editKkSheetOpen} onOpenChange={setEditKkSheetOpen}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[85vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           <SheetHeader className="text-left">
             <SheetTitle>Edit Data KK</SheetTitle>
@@ -737,7 +743,7 @@ export function KeluargaClient({
             </FieldGroup>
             <Button type="submit" size="lg" disabled={isBusy} className="w-full">
               {isBusy && <Spinner data-icon="inline-start" />}
-              <span>{isBusy ? "Mengirim..." : "Ajukan Perubahan KK"}</span>
+              <span>{isBusy ? "Menyimpan..." : submitChangeLabel}</span>
             </Button>
           </form>
         </SheetContent>
@@ -754,7 +760,7 @@ export function KeluargaClient({
       >
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-md overflow-y-auto rounded-t-2xl"
+          className="mx-auto max-h-[85dvh] max-w-md overflow-y-auto rounded-t-2xl"
         >
           {activeMember && (
             <>
@@ -836,7 +842,7 @@ export function KeluargaClient({
                         <Alert variant="destructive">
                           <XCircle />
                           <AlertDescription className="text-xs">
-                            <strong>Alasan ditolak RT:</strong>{" "}
+                            <strong>Alasan ditolak:</strong>{" "}
                             {activeMember.member_rejected_reason}
                           </AlertDescription>
                         </Alert>
@@ -1014,7 +1020,7 @@ export function KeluargaClient({
                       </Button>
                       <Button type="submit" disabled={isBusy}>
                         {isBusy && <Spinner data-icon="inline-start" />}
-                        <span>{isBusy ? "Mengirim..." : "Ajukan ke RT"}</span>
+                        <span>{isBusy ? "Menyimpan..." : submitChangeLabel}</span>
                       </Button>
                     </div>
                   </form>
@@ -1142,7 +1148,7 @@ export function KeluargaClient({
                         disabled={isBusy}
                       >
                         {isBusy && <Spinner data-icon="inline-start" />}
-                        <span>Ajukan Hapus</span>
+                        <span>{isBusy ? "Memproses..." : submitDeleteLabel}</span>
                       </Button>
                     </div>
                   </form>

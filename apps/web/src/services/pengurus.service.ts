@@ -3,6 +3,14 @@ import { AppError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import type { SessionActor } from "@/lib/rbac";
 import { revokeAllUserSessions } from "@/lib/redis";
+import { sendPushToUsers } from "@/lib/web-push";
+
+const ROLE_DISPLAY_LABEL: Record<AssignablePengurusRole, string> = {
+  WARGA: "Warga Biasa",
+  RT: "Ketua RT",
+  SEKRETARIS: "Sekretaris RW",
+  BENDAHARA: "Bendahara RW",
+};
 
 export type AssignablePengurusRole = Exclude<Role, "RW">;
 
@@ -106,6 +114,15 @@ export async function updateUserRole(
 
   // Revoke active sessions so the updated role permissions take effect immediately
   await revokeAllUserSessions(targetUserId);
+
+  void sendPushToUsers([targetUserId], {
+    title: "Jabatan Pengurus Diperbarui",
+    body: `Peran Anda di Desa Apps kini ditetapkan sebagai ${ROLE_DISPLAY_LABEL[newRole]}.`,
+    url: "/profil",
+    tag: `jabatan-pengurus-${targetUserId}`,
+  }).catch((err) => {
+    console.error("[WebPush] Gagal mengirim notif jabatan pengurus:", err);
+  });
 
   return updated;
 }

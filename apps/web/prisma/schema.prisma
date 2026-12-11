@@ -265,6 +265,7 @@ model TransaksiKas {
   tanggal       DateTime
   periode_bulan Int
   periode_tahun Int
+  lampiran_url  String?
   created_by    String
   created_at    DateTime         @default(now())
   laporan       LaporanKeuangan? @relation(fields: [laporan_id], references: [id])

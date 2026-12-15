@@ -31,7 +31,13 @@ const HOLD_DURATION_MS = 3000;
 const RING_RADIUS = 42;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export function SireneTriggerCard() {
+interface SireneTriggerCardProps {
+  canManageDevices?: boolean;
+}
+
+export function SireneTriggerCard({
+  canManageDevices = false,
+}: SireneTriggerCardProps) {
   const router = useRouter();
   const realtime = useSireneRealtime();
   const activeAlarm = realtime?.activeAlarm ?? null;
@@ -320,14 +326,18 @@ export function SireneTriggerCard() {
               <History className="size-3.5" />
               <span>Riwayat Sirine</span>
             </Link>
-            <span className="text-border">|</span>
-            <Link
-              href="/profil/sirine"
-              className="inline-flex items-center gap-1.5 font-medium text-foreground/80 hover:text-primary"
-            >
-              <Radio className="size-3.5" />
-              <span>Perangkat IoT</span>
-            </Link>
+            {canManageDevices && (
+              <>
+                <span className="text-border">|</span>
+                <Link
+                  href="/profil/sirine"
+                  className="inline-flex items-center gap-1.5 font-medium text-foreground/80 hover:text-primary"
+                >
+                  <Radio className="size-3.5" />
+                  <span>Perangkat IoT</span>
+                </Link>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>

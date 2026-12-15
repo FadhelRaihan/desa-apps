@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { requirePageAuth } from "@/lib/rbac";
+import { requirePageRoles } from "@/lib/rbac";
 import { isTuyaConfigured } from "@/lib/tuya";
+import { SIRENE_MANAGER_ROLES } from "@/lib/validators/sirene";
 import {
   getPendingTuyaDevices,
   listMySireneDevices,
+  listRtKkOptionsForSirene,
 } from "@/services/sirene.service";
 import { SireneDevicesClient } from "@/components/sirene/sirene-devices-client";
 import { Button } from "@/components/ui/button";
@@ -14,13 +16,14 @@ export default async function ProfilSirinePage({
 }: {
   searchParams: Promise<{ tuyaPending?: string; tuyaError?: string }>;
 }) {
-  const actor = await requirePageAuth();
+  const actor = await requirePageRoles(SIRENE_MANAGER_ROLES);
   const params = await searchParams;
   const pendingToken = params.tuyaPending?.trim() || null;
   const initialError = params.tuyaError?.trim() || null;
 
-  const [devices, pendingDevices] = await Promise.all([
+  const [devices, rtOptions, pendingDevices] = await Promise.all([
     listMySireneDevices(actor),
+    listRtKkOptionsForSirene(actor),
     pendingToken
       ? getPendingTuyaDevices(actor, pendingToken)
       : Promise.resolve([]),
@@ -42,6 +45,8 @@ export default async function ProfilSirinePage({
       <main className="px-4 py-4">
         <SireneDevicesClient
           initialDevices={devices}
+          rtOptions={rtOptions}
+          defaultRtId={actor.rtId}
           tuyaConfigured={isTuyaConfigured()}
           pendingToken={pendingToken}
           pendingDevices={pendingDevices}

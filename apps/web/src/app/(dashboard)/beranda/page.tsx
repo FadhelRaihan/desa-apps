@@ -7,6 +7,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { getSafeSession } from "@/lib/rbac";
+import { isSireneManager } from "@/lib/validators/sirene";
 import { SireneTriggerCard } from "@/components/sirene/sirene-trigger-card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -21,6 +22,7 @@ export default async function BerandaPage() {
   const role = session?.user?.role ?? "WARGA";
   const isRtOrRw = role === "RT" || role === "RW";
   const isRw = role === "RW";
+  const canManageSireneDevices = isSireneManager(role);
 
   return (
     <div className="flex flex-col">
@@ -34,7 +36,7 @@ export default async function BerandaPage() {
           Halo, {displayName}
         </h2>
 
-        <SireneTriggerCard />
+        <SireneTriggerCard canManageDevices={canManageSireneDevices} />
 
         <div className="grid grid-cols-2 gap-3">
           <Link href="/surat?ajukan=1" className="block">

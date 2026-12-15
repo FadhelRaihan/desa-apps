@@ -16,16 +16,22 @@ import {
 import {
   buildTuyaAuthorizeUrl,
   exchangeTuyaOAuthCode,
+  getTuyaCloudAccessToken,
   isTuyaConfigured,
+  listTuyaCloudDevices,
   listTuyaUserDevices,
   refreshTuyaAccessToken,
   sendTuyaSwitchCommand,
   type TuyaDeviceSummary,
 } from "@/lib/tuya";
-import type { RegisterSireneDeviceInput } from "@/lib/validators/sirene";
+import {
+  isSireneManager,
+  type RegisterSireneDeviceInput,
+} from "@/lib/validators/sirene";
 import { sendPushToRt } from "@/lib/web-push";
 
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
+const CLOUD_AUTH_MARKER = "__CLOUD_PROJECT_AUTH__";
 
 interface PendingTuyaSession {
   userId: string;
@@ -42,8 +48,30 @@ export interface SireneDeviceDto {
   is_online: boolean;
   last_seen_at: string | null;
   created_at: string;
+  rt_id: string;
   rt_nomor: number;
+  kk_id: string;
+  kk_no_kk: string;
+  kk_alamat: string;
+  kk_kepala_name: string;
   owner_name: string;
+}
+
+export interface RtMappingOptionDto {
+  id: string;
+  nomor_rt: number;
+  kkList: Array<{
+    id: string;
+    no_kk: string;
+    alamat_lengkap: string;
+    kepala_keluarga_name: string;
+  }>;
+}
+
+export interface CloudDevicesDiscoveryDto {
+  devices: TuyaDeviceSummary[];
+  totalCloudDevices: number;
+  alreadyMappedCount: number;
 }
 
 export interface ActiveSireneDto {
@@ -120,39 +148,117 @@ function serializeLog(row: SireneLogRow): SireneLogDto {
   };
 }
 
-export async function listMySireneDevices(
-  actor: SessionActor
-): Promise<SireneDeviceDto[]> {
-  const devices = await prisma.sireneDevice.findMany({
-    where:
-      actor.role === "RW"
-        ? undefined
-        : {
-            OR: [{ user_id: actor.id }, { kk_id: actor.kkId }],
-          },
-    orderBy: { created_at: "desc" },
+const SIRENE_DEVICE_SELECT = {
+  id: true,
+  device_name: true,
+  tuya_device_id: true,
+  is_online: true,
+  last_seen_at: true,
+  created_at: true,
+  rt_id: true,
+  kk_id: true,
+  rt: { select: { nomor_rt: true } },
+  user: { select: { nama_lengkap: true } },
+  kk: {
     select: {
-      id: true,
-      device_name: true,
-      tuya_device_id: true,
-      is_online: true,
-      last_seen_at: true,
-      created_at: true,
-      rt: { select: { nomor_rt: true } },
-      user: { select: { nama_lengkap: true } },
+      no_kk: true,
+      alamat_lengkap: true,
+      users: {
+        where: { hubungan_kk: "KEPALA_KELUARGA" },
+        take: 1,
+        select: { nama_lengkap: true },
+      },
     },
-  });
+  },
+} satisfies Prisma.SireneDeviceSelect;
 
-  return devices.map((device) => ({
+type SireneDeviceRow = Prisma.SireneDeviceGetPayload<{
+  select: typeof SIRENE_DEVICE_SELECT;
+}>;
+
+function serializeDevice(device: SireneDeviceRow): SireneDeviceDto {
+  return {
     id: device.id,
     device_name: device.device_name,
     tuya_device_id: device.tuya_device_id,
     is_online: device.is_online,
     last_seen_at: device.last_seen_at?.toISOString() ?? null,
     created_at: device.created_at.toISOString(),
+    rt_id: device.rt_id,
     rt_nomor: device.rt.nomor_rt,
+    kk_id: device.kk_id,
+    kk_no_kk: device.kk.no_kk,
+    kk_alamat: device.kk.alamat_lengkap,
+    kk_kepala_name:
+      device.kk.users[0]?.nama_lengkap ?? device.user.nama_lengkap,
     owner_name: device.user.nama_lengkap,
+  };
+}
+
+function assertSireneManager(actor: SessionActor) {
+  if (!isSireneManager(actor.role)) {
+    throw new AppError(
+      403,
+      "Hanya pengurus RW atau Ketua RT yang dapat mengelola perangkat sirine.",
+      "FORBIDDEN"
+    );
+  }
+}
+
+export async function listRtKkOptionsForSirene(
+  actor: SessionActor
+): Promise<RtMappingOptionDto[]> {
+  assertSireneManager(actor);
+
+  const rts = await prisma.rT.findMany({
+    orderBy: { nomor_rt: "asc" },
+    select: {
+      id: true,
+      nomor_rt: true,
+      kartu_keluarga: {
+        where: { status: "APPROVED" },
+        orderBy: { created_at: "asc" },
+        select: {
+          id: true,
+          no_kk: true,
+          alamat_lengkap: true,
+          users: {
+            where: {
+              hubungan_kk: "KEPALA_KELUARGA",
+              status_anggota: "APPROVED",
+            },
+            take: 1,
+            select: { nama_lengkap: true },
+          },
+        },
+      },
+    },
+  });
+
+  return rts.map((rt) => ({
+    id: rt.id,
+    nomor_rt: rt.nomor_rt,
+    kkList: rt.kartu_keluarga.map((kk) => ({
+      id: kk.id,
+      no_kk: kk.no_kk,
+      alamat_lengkap: kk.alamat_lengkap,
+      kepala_keluarga_name:
+        kk.users[0]?.nama_lengkap ?? `KK ${kk.no_kk}`,
+    })),
   }));
+}
+
+export async function listMySireneDevices(
+  actor: SessionActor
+): Promise<SireneDeviceDto[]> {
+  assertSireneManager(actor);
+
+  const devices = await prisma.sireneDevice.findMany({
+    orderBy: [{ rt: { nomor_rt: "asc" } }, { created_at: "desc" }],
+    select: SIRENE_DEVICE_SELECT,
+  });
+
+  return devices.map(serializeDevice);
 }
 
 export async function createTuyaAuthorizeRedirect(
@@ -214,140 +320,239 @@ export async function getPendingTuyaDevices(
   }
 }
 
+export async function listAvailableTuyaCloudDevices(
+  actor: SessionActor
+): Promise<CloudDevicesDiscoveryDto> {
+  assertSireneManager(actor);
+
+  const accessToken = await getTuyaCloudAccessToken();
+  const [cloudDevices, mappedDevices] = await Promise.all([
+    listTuyaCloudDevices(accessToken),
+    prisma.sireneDevice.findMany({ select: { tuya_device_id: true } }),
+  ]);
+
+  const mappedSet = new Set(mappedDevices.map((d) => d.tuya_device_id));
+  const availableDevices = cloudDevices.filter((d) => !mappedSet.has(d.id));
+
+  return {
+    devices: availableDevices,
+    totalCloudDevices: cloudDevices.length,
+    alreadyMappedCount: cloudDevices.length - availableDevices.length,
+  };
+}
+
 export async function registerSireneDevice(
   actor: SessionActor,
   input: RegisterSireneDeviceInput
 ): Promise<SireneDeviceDto> {
-  const rawPending = await getTuyaPendingSession(input.pendingToken);
-  if (!rawPending) {
+  assertSireneManager(actor);
+
+  const targetKk = await prisma.kartuKeluarga.findUnique({
+    where: { id: input.kkId },
+    select: {
+      id: true,
+      rt_id: true,
+      status: true,
+      users: {
+        where: {
+          hubungan_kk: "KEPALA_KELUARGA",
+          status_anggota: "APPROVED",
+        },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  });
+
+  if (!targetKk || targetKk.status !== "APPROVED") {
     throw new AppError(
       400,
-      "Sesi pemilihan perangkat Tuya telah kedaluwarsa. Silakan hubungkan ulang akun Tuya.",
-      "PENDING_SESSION_EXPIRED"
+      "Kartu Keluarga (KK) tujuan tidak ditemukan atau belum berstatus aktif.",
+      "INVALID_KK_TARGET"
     );
   }
 
-  const pending = JSON.parse(rawPending) as PendingTuyaSession;
-  if (pending.userId !== actor.id) {
+  if (targetKk.rt_id !== input.rtId) {
     throw new AppError(
-      403,
-      "Anda tidak berhak menggunakan sesi perangkat Tuya ini.",
-      "FORBIDDEN"
+      400,
+      "Keluarga (KK) yang dipilih tidak berada pada wilayah RT tersebut.",
+      "KK_RT_MISMATCH"
     );
   }
 
-  const matchedDevice = pending.devices.find((d) => d.id === input.deviceId);
+  let matchedDevice: TuyaDeviceSummary | undefined;
+  let encryptedAccessToken = CLOUD_AUTH_MARKER;
+  let encryptedRefreshToken = CLOUD_AUTH_MARKER;
+  let expiresAt = new Date("2099-12-31T00:00:00.000Z");
+
+  if (input.source === "oauth" && input.pendingToken) {
+    const rawPending = await getTuyaPendingSession(input.pendingToken);
+    if (!rawPending) {
+      throw new AppError(
+        400,
+        "Sesi pemilihan perangkat Tuya telah kedaluwarsa. Silakan hubungkan ulang akun Tuya.",
+        "PENDING_SESSION_EXPIRED"
+      );
+    }
+
+    const pending = JSON.parse(rawPending) as PendingTuyaSession;
+    if (pending.userId !== actor.id) {
+      throw new AppError(
+        403,
+        "Anda tidak berhak menggunakan sesi perangkat Tuya ini.",
+        "FORBIDDEN"
+      );
+    }
+
+    matchedDevice = pending.devices.find((d) => d.id === input.deviceId);
+    encryptedAccessToken = pending.encryptedAccessToken;
+    encryptedRefreshToken = pending.encryptedRefreshToken;
+    expiresAt = new Date(pending.expiresAt);
+  } else {
+    const cloudToken = await getTuyaCloudAccessToken();
+    const cloudDevices = await listTuyaCloudDevices(cloudToken);
+    matchedDevice = cloudDevices.find((d) => d.id === input.deviceId);
+  }
+
   if (!matchedDevice) {
     throw new AppError(
       400,
-      "Perangkat Smart Breaker yang dipilih tidak ditemukan pada akun Tuya Anda.",
+      "Perangkat Smart Breaker yang dipilih tidak ditemukan pada proyek Tuya Anda.",
       "DEVICE_NOT_IN_ACCOUNT"
     );
   }
 
   const existing = await prisma.sireneDevice.findUnique({
     where: { tuya_device_id: input.deviceId },
-    select: { id: true, user_id: true },
+    select: { id: true },
   });
 
-  if (existing && existing.user_id !== actor.id) {
+  if (existing) {
     throw new AppError(
       409,
-      "Perangkat Smart Breaker ini sudah terdaftar pada akun warga lain.",
+      "Perangkat Smart Breaker ini sudah dipetakan ke lokasi lain. Hapus terlebih dahulu jika ingin memindahkan pemetaan.",
       "DEVICE_ALREADY_REGISTERED"
     );
   }
 
   const now = new Date();
-  const saved = existing
-    ? await prisma.sireneDevice.update({
-        where: { id: existing.id },
-        data: {
-          device_name: input.deviceName,
-          tuya_access_token: pending.encryptedAccessToken,
-          tuya_refresh_token: pending.encryptedRefreshToken,
-          tuya_token_expires_at: new Date(pending.expiresAt),
-          is_online: matchedDevice.online,
-          last_seen_at: now,
-        },
-        select: {
-          id: true,
-          device_name: true,
-          tuya_device_id: true,
-          is_online: true,
-          last_seen_at: true,
-          created_at: true,
-          rt: { select: { nomor_rt: true } },
-          user: { select: { nama_lengkap: true } },
-        },
-      })
-    : await prisma.sireneDevice.create({
-        data: {
-          user_id: actor.id,
-          kk_id: actor.kkId,
-          rt_id: actor.rtId,
-          device_name: input.deviceName,
-          tuya_device_id: input.deviceId,
-          tuya_access_token: pending.encryptedAccessToken,
-          tuya_refresh_token: pending.encryptedRefreshToken,
-          tuya_token_expires_at: new Date(pending.expiresAt),
-          is_online: matchedDevice.online,
-          last_seen_at: now,
-        },
-        select: {
-          id: true,
-          device_name: true,
-          tuya_device_id: true,
-          is_online: true,
-          last_seen_at: true,
-          created_at: true,
-          rt: { select: { nomor_rt: true } },
-          user: { select: { nama_lengkap: true } },
-        },
-      });
+  const saved = await prisma.sireneDevice.create({
+    data: {
+      user_id: targetKk.users[0]?.id ?? actor.id,
+      kk_id: targetKk.id,
+      rt_id: targetKk.rt_id,
+      device_name: input.deviceName,
+      tuya_device_id: input.deviceId,
+      tuya_access_token: encryptedAccessToken,
+      tuya_refresh_token: encryptedRefreshToken,
+      tuya_token_expires_at: expiresAt,
+      is_online: matchedDevice.online,
+      last_seen_at: now,
+    },
+    select: SIRENE_DEVICE_SELECT,
+  });
 
-  await deleteTuyaPendingSession(input.pendingToken);
+  if (input.source === "oauth" && input.pendingToken) {
+    await deleteTuyaPendingSession(input.pendingToken);
+  }
 
-  return {
-    id: saved.id,
-    device_name: saved.device_name,
-    tuya_device_id: saved.tuya_device_id,
-    is_online: saved.is_online,
-    last_seen_at: saved.last_seen_at?.toISOString() ?? null,
-    created_at: saved.created_at.toISOString(),
-    rt_nomor: saved.rt.nomor_rt,
-    owner_name: saved.user.nama_lengkap,
-  };
+  return serializeDevice(saved);
 }
 
 export async function deleteSireneDevice(
   deviceId: string,
   actor: SessionActor
 ): Promise<{ deleted: true }> {
+  assertSireneManager(actor);
+
   const existing = await prisma.sireneDevice.findUnique({
     where: { id: deviceId },
-    select: { id: true, user_id: true, kk_id: true },
+    select: { id: true },
   });
 
   if (!existing) {
     throw new AppError(404, "Perangkat sirine tidak ditemukan.", "NOT_FOUND");
   }
 
-  const canDelete =
-    actor.role === "RW" ||
-    existing.user_id === actor.id ||
-    existing.kk_id === actor.kkId;
-
-  if (!canDelete) {
-    throw new AppError(
-      403,
-      "Anda tidak memiliki izin menghapus perangkat sirine ini.",
-      "FORBIDDEN"
-    );
-  }
-
   await prisma.sireneDevice.delete({ where: { id: existing.id } });
   return { deleted: true };
+}
+
+async function resolveDeviceAccessToken(
+  device: {
+    id: string;
+    tuya_access_token: string;
+    tuya_refresh_token: string;
+    tuya_token_expires_at: Date;
+  },
+  cachedCloudToken?: string
+): Promise<string> {
+  if (device.tuya_access_token === CLOUD_AUTH_MARKER) {
+    return cachedCloudToken ?? getTuyaCloudAccessToken();
+  }
+
+  let accessToken = decryptSecret(device.tuya_access_token);
+  const refreshToken = decryptSecret(device.tuya_refresh_token);
+
+  if (
+    device.tuya_token_expires_at.getTime() <=
+    Date.now() + TOKEN_REFRESH_BUFFER_MS
+  ) {
+    const refreshed = await refreshTuyaAccessToken(refreshToken);
+    accessToken = refreshed.accessToken;
+    await prisma.sireneDevice.update({
+      where: { id: device.id },
+      data: {
+        tuya_access_token: encryptSecret(refreshed.accessToken),
+        tuya_refresh_token: encryptSecret(refreshed.refreshToken),
+        tuya_token_expires_at: refreshed.expiresAt,
+      },
+    });
+  }
+
+  return accessToken;
+}
+
+export async function testSireneDeviceSwitch(
+  deviceId: string,
+  turnOn: boolean,
+  actor: SessionActor
+): Promise<{
+  deviceId: string;
+  deviceName: string;
+  turnOn: boolean;
+}> {
+  assertSireneManager(actor);
+
+  const existing = await prisma.sireneDevice.findUnique({
+    where: { id: deviceId },
+    select: {
+      id: true,
+      device_name: true,
+      tuya_device_id: true,
+      tuya_access_token: true,
+      tuya_refresh_token: true,
+      tuya_token_expires_at: true,
+    },
+  });
+
+  if (!existing) {
+    throw new AppError(404, "Perangkat sirine tidak ditemukan.", "NOT_FOUND");
+  }
+
+  const accessToken = await resolveDeviceAccessToken(existing);
+  await sendTuyaSwitchCommand(accessToken, existing.tuya_device_id, turnOn);
+
+  await prisma.sireneDevice.update({
+    where: { id: existing.id },
+    data: { is_online: true, last_seen_at: new Date() },
+  });
+
+  return {
+    deviceId: existing.id,
+    deviceName: existing.device_name,
+    turnOn,
+  };
 }
 
 async function dispatchSwitchToRtDevices(
@@ -375,27 +580,22 @@ async function dispatchSwitchToRtDevices(
     };
   }
 
+  const needsCloudToken = devices.some(
+    (d) => d.tuya_access_token === CLOUD_AUTH_MARKER
+  );
+  const sharedCloudToken = needsCloudToken
+    ? await getTuyaCloudAccessToken().catch((error) => {
+        console.error("[Tuya] Gagal mengambil cloud access token:", error);
+        return undefined;
+      })
+    : undefined;
+
   const results = await Promise.allSettled(
     devices.map(async (device) => {
-      let accessToken = decryptSecret(device.tuya_access_token);
-      const refreshToken = decryptSecret(device.tuya_refresh_token);
-
-      if (
-        device.tuya_token_expires_at.getTime() <=
-        Date.now() + TOKEN_REFRESH_BUFFER_MS
-      ) {
-        const refreshed = await refreshTuyaAccessToken(refreshToken);
-        accessToken = refreshed.accessToken;
-        await prisma.sireneDevice.update({
-          where: { id: device.id },
-          data: {
-            tuya_access_token: encryptSecret(refreshed.accessToken),
-            tuya_refresh_token: encryptSecret(refreshed.refreshToken),
-            tuya_token_expires_at: refreshed.expiresAt,
-          },
-        });
-      }
-
+      const accessToken = await resolveDeviceAccessToken(
+        device,
+        sharedCloudToken
+      );
       await sendTuyaSwitchCommand(accessToken, device.tuya_device_id, turnOn);
       await prisma.sireneDevice.update({
         where: { id: device.id },

@@ -1,7 +1,10 @@
 import { handleApiError, jsonSuccess } from "@/lib/api-response";
-import { requireAuth } from "@/lib/rbac";
+import { requireRoles } from "@/lib/rbac";
 import { isTuyaConfigured } from "@/lib/tuya";
-import { registerSireneDeviceSchema } from "@/lib/validators/sirene";
+import {
+  registerSireneDeviceSchema,
+  SIRENE_MANAGER_ROLES,
+} from "@/lib/validators/sirene";
 import {
   getPendingTuyaDevices,
   listMySireneDevices,
@@ -10,7 +13,7 @@ import {
 
 export async function GET(request: Request) {
   try {
-    const actor = await requireAuth();
+    const actor = await requireRoles(SIRENE_MANAGER_ROLES);
     const { searchParams } = new URL(request.url);
     const pendingToken = searchParams.get("pendingToken")?.trim();
 
@@ -33,7 +36,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const actor = await requireAuth();
+    const actor = await requireRoles(SIRENE_MANAGER_ROLES);
     const body = await request.json();
     const input = registerSireneDeviceSchema.parse(body);
 

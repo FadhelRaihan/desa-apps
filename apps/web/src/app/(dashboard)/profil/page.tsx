@@ -4,6 +4,7 @@ import { ChevronRight, History, Home, KeyRound, Radio, UserCog, Users } from "lu
 import { formatHubungan } from "@/lib/format-warga";
 import { prisma } from "@/lib/prisma";
 import { getSafeSession } from "@/lib/rbac";
+import { isSireneManager } from "@/lib/validators/sirene";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -55,6 +56,7 @@ export default async function ProfilPage() {
 
   const isRtOrRw = profile.role === "RT" || profile.role === "RW";
   const isRw = profile.role === "RW";
+  const canManageSireneDevices = isSireneManager(profile.role);
 
   return (
     <div className="flex flex-col">
@@ -136,26 +138,28 @@ export default async function ProfilPage() {
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Sirine &amp; Keamanan
           </h2>
-          <Link href="/profil/sirine" className="block">
-            <Card className="py-3 transition-colors hover:bg-muted">
-              <CardContent className="flex items-center justify-between px-3.5">
-                <div className="flex items-center gap-3">
-                  <div className="flex size-9 items-center justify-center rounded-lg bg-danger-subtle text-destructive">
-                    <Radio className="size-4" />
+          {canManageSireneDevices && (
+            <Link href="/profil/sirine" className="block">
+              <Card className="py-3 transition-colors hover:bg-muted">
+                <CardContent className="flex items-center justify-between px-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="flex size-9 items-center justify-center rounded-lg bg-danger-subtle text-destructive">
+                      <Radio className="size-4" />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-sm font-semibold">
+                        Perangkat Sirine (IoT)
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        Petakan Smart Breaker Tuya ke RT &amp; KK
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-semibold">
-                      Perangkat Sirine (IoT)
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      Hubungkan Tuya Smart Life &amp; kelola Smart Breaker
-                    </span>
-                  </div>
-                </div>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </CardContent>
-            </Card>
-          </Link>
+                  <ChevronRight className="size-4 text-muted-foreground" />
+                </CardContent>
+              </Card>
+            </Link>
+          )}
 
           <Link href="/sirine/riwayat" className="block">
             <Card className="py-3 transition-colors hover:bg-muted">

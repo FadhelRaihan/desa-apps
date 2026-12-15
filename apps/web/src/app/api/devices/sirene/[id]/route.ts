@@ -1,5 +1,6 @@
 import { handleApiError, jsonSuccess } from "@/lib/api-response";
-import { requireAuth } from "@/lib/rbac";
+import { requireRoles } from "@/lib/rbac";
+import { SIRENE_MANAGER_ROLES } from "@/lib/validators/sirene";
 import { deleteSireneDevice } from "@/services/sirene.service";
 
 export async function DELETE(
@@ -7,7 +8,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const actor = await requireAuth();
+    const actor = await requireRoles(SIRENE_MANAGER_ROLES);
     const { id } = await context.params;
     const result = await deleteSireneDevice(id, actor);
     return jsonSuccess(result);

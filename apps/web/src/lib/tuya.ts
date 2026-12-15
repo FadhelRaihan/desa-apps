@@ -2,6 +2,13 @@ import crypto from "node:crypto";
 import { AppError } from "@/lib/api-response";
 
 const TUYA_TIMEOUT_MS = 10_000;
+const CLOUD_TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
+
+const globalForTuya = globalThis as unknown as {
+  tuyaCloudToken:
+    | { accessToken: string; expiresAtMs: number; clientId: string }
+    | undefined;
+};
 
 export interface TuyaOAuthTokenResult {
   accessToken: string;
@@ -215,31 +222,167 @@ export async function refreshTuyaAccessToken(
   };
 }
 
+export async function getTuyaCloudAccessToken(): Promise<string> {
+  const config = getTuyaConfig();
+  const cached = globalForTuya.tuyaCloudToken;
+  if (
+    cached &&
+    cached.clientId === config.clientId &&
+    cached.expiresAtMs > Date.now() + CLOUD_TOKEN_REFRESH_BUFFER_MS
+  ) {
+    return cached.accessToken;
+  }
+
+  const result = await tuyaRequest<{
+    access_token: string;
+    expire_time: number;
+  }>({
+    method: "GET",
+    pathWithQuery: "/v1.0/token?grant_type=1",
+  });
+
+  globalForTuya.tuyaCloudToken = {
+    clientId: config.clientId,
+    accessToken: result.access_token,
+    expiresAtMs: Date.now() + Math.max(60, result.expire_time) * 1000,
+  };
+
+  return result.access_token;
+}
+
+interface RawTuyaDeviceRecord {
+  id: string;
+  name?: string;
+  customName?: string;
+  online?: boolean;
+  isOnline?: boolean;
+  category?: string;
+  product_name?: string;
+  productName?: string;
+}
+
+function normalizeTuyaDevices(
+  rawList: RawTuyaDeviceRecord[]
+): TuyaDeviceSummary[] {
+  const byId = new Map<string, TuyaDeviceSummary>();
+  for (const item of rawList) {
+    if (!item?.id || byId.has(item.id)) {
+      continue;
+    }
+    byId.set(item.id, {
+      id: item.id,
+      name: item.customName || item.name || "Smart Breaker",
+      online: Boolean(item.isOnline ?? item.online),
+      category: item.category || "-",
+      productName: item.productName || item.product_name || "Tuya Smart Device",
+    });
+  }
+  return [...byId.values()];
+}
+
+export async function listTuyaCloudDevices(
+  accessToken: string
+): Promise<TuyaDeviceSummary[]> {
+  let lastError: unknown = null;
+
+  try {
+    const v2Result = await tuyaRequest<
+      | RawTuyaDeviceRecord[]
+      | { list?: RawTuyaDeviceRecord[]; devices?: RawTuyaDeviceRecord[] }
+    >({
+      method: "GET",
+      pathWithQuery: "/v2.0/cloud/thing/device?page_size=20",
+      accessToken,
+    });
+
+    const rawV2 = Array.isArray(v2Result)
+      ? v2Result
+      : v2Result.list ?? v2Result.devices ?? [];
+    if (rawV2.length > 0) {
+      return normalizeTuyaDevices(rawV2);
+    }
+  } catch (error) {
+    lastError = error;
+  }
+
+  try {
+    const v1Result = await tuyaRequest<
+      RawTuyaDeviceRecord[] | { devices?: RawTuyaDeviceRecord[] }
+    >({
+      method: "GET",
+      pathWithQuery: "/v1.0/iot-01/associated-users/devices?size=20",
+      accessToken,
+    });
+
+    const rawV1 = Array.isArray(v1Result)
+      ? v1Result
+      : v1Result.devices ?? [];
+    if (rawV1.length > 0 || lastError === null) {
+      return normalizeTuyaDevices(rawV1);
+    }
+  } catch (error) {
+    lastError = error;
+  }
+
+  if (lastError) {
+    throw lastError;
+  }
+
+  return [];
+}
+
 export async function listTuyaUserDevices(
   accessToken: string,
   uid: string
 ): Promise<TuyaDeviceSummary[]> {
-  const result = await tuyaRequest<
-    Array<{
-      id: string;
-      name: string;
-      online?: boolean;
-      category?: string;
-      product_name?: string;
-    }>
-  >({
+  const result = await tuyaRequest<RawTuyaDeviceRecord[]>({
     method: "GET",
     pathWithQuery: `/v1.0/users/${encodeURIComponent(uid)}/devices`,
     accessToken,
   });
 
-  return result.map((device) => ({
-    id: device.id,
-    name: device.name || "Smart Breaker",
-    online: Boolean(device.online),
-    category: device.category || "-",
-    productName: device.product_name || "Tuya Smart Device",
-  }));
+  return normalizeTuyaDevices(result);
+}
+
+async function detectSwitchDpCode(
+  accessToken: string,
+  deviceId: string
+): Promise<string> {
+  const encodedId = encodeURIComponent(deviceId);
+  const paths = [
+    `/v1.0/iot-03/devices/${encodedId}/status`,
+    `/v1.0/devices/${encodedId}/status`,
+  ];
+
+  for (const pathWithQuery of paths) {
+    try {
+      const statuses = await tuyaRequest<Array<{ code: string; value: unknown }>>({
+        method: "GET",
+        pathWithQuery,
+        accessToken,
+      });
+
+      const exactMatch = statuses.find(
+        (s) =>
+          typeof s.value === "boolean" &&
+          (s.code === "switch_1" || s.code === "switch" || s.code === "switch_led")
+      );
+      if (exactMatch) {
+        return exactMatch.code;
+      }
+
+      const prefixMatch = statuses.find(
+        (s) => typeof s.value === "boolean" && s.code.startsWith("switch")
+      );
+      if (prefixMatch) {
+        return prefixMatch.code;
+      }
+    } catch {
+      // Coba endpoint status berikutnya
+    }
+  }
+
+  return "switch_1";
 }
 
 export async function sendTuyaSwitchCommand(
@@ -247,12 +390,45 @@ export async function sendTuyaSwitchCommand(
   deviceId: string,
   turnOn: boolean
 ): Promise<boolean> {
-  return tuyaRequest<boolean>({
-    method: "POST",
-    pathWithQuery: `/v1.0/iot-03/devices/${encodeURIComponent(deviceId)}/commands`,
-    accessToken,
-    body: {
-      commands: [{ code: "switch_1", value: turnOn }],
-    },
-  });
+  const encodedId = encodeURIComponent(deviceId);
+  const iot03Path = `/v1.0/iot-03/devices/${encodedId}/commands`;
+  const v1Path = `/v1.0/devices/${encodedId}/commands`;
+
+  try {
+    return await tuyaRequest<boolean>({
+      method: "POST",
+      pathWithQuery: iot03Path,
+      accessToken,
+      body: {
+        commands: [{ code: "switch_1", value: turnOn }],
+      },
+    });
+  } catch (primaryError) {
+    const detectedCode = await detectSwitchDpCode(accessToken, deviceId);
+    const body = { commands: [{ code: detectedCode, value: turnOn }] };
+
+    if (detectedCode !== "switch_1") {
+      try {
+        return await tuyaRequest<boolean>({
+          method: "POST",
+          pathWithQuery: iot03Path,
+          accessToken,
+          body,
+        });
+      } catch {
+        // Lanjut fallback endpoint v1
+      }
+    }
+
+    try {
+      return await tuyaRequest<boolean>({
+        method: "POST",
+        pathWithQuery: v1Path,
+        accessToken,
+        body,
+      });
+    } catch {
+      throw primaryError;
+    }
+  }
 }

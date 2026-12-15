@@ -49,6 +49,11 @@ export const testSireneDeviceSchema = z.object({
   turnOn: z.boolean(),
 });
 
+export const toggleMySireneDeviceSchema = z.object({
+  deviceId: z.string().trim().min(1, "Perangkat sirine tidak valid."),
+  turnOn: z.boolean(),
+});
+
 export const deactivateSireneSchema = z
   .object({
     rtId: z.string().trim().min(1).optional(),

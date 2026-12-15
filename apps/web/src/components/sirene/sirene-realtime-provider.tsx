@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,11 @@ import { io, type Socket } from "socket.io-client";
 import { Power, Siren, Volume2, VolumeX } from "lucide-react";
 import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { formatDateTimeId } from "@/lib/format-surat";
-import { startAlarmSound, stopAlarmSound } from "@/lib/sirene-audio";
+import {
+  startAlarmSound,
+  stopAlarmSound,
+  unlockAlarmAudio,
+} from "@/lib/sirene-audio";
 import type { ActiveSireneDto } from "@/services/sirene.service";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -50,25 +55,40 @@ interface SireneRealtimeProviderProps {
   children: ReactNode;
 }
 
+function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 function resolveSocketEndpoint(realtimeUrl: string | null): {
   origin: string;
   path: string;
 } {
+  const browserUrl = new URL(window.location.href);
+
   if (realtimeUrl && realtimeUrl.trim().length > 0) {
     try {
       const parsed = new URL(realtimeUrl.trim());
-      const prefix = parsed.pathname.replace(/\/+$/, "");
-      return {
-        origin: parsed.origin,
-        path: `${prefix}/socket.io`,
-      };
+      const pointsToLocal = isLocalHostname(parsed.hostname);
+      const browserIsLocal = isLocalHostname(browserUrl.hostname);
+
+      // Abaikan URL localhost jika aplikasi diakses lewat domain staging/produksi
+      if (!pointsToLocal || browserIsLocal) {
+        const prefix = parsed.pathname.replace(/\/+$/, "");
+        if (parsed.origin === browserUrl.origin && prefix === "") {
+          return { origin: parsed.origin, path: "/ws/socket.io" };
+        }
+        return {
+          origin: parsed.origin,
+          path: `${prefix}/socket.io`,
+        };
+      }
     } catch {
       // Fallback ke origin aktif jika URL env tidak valid
     }
   }
 
   return {
-    origin: window.location.origin,
+    origin: browserUrl.origin,
     path: "/ws/socket.io",
   };
 }
@@ -87,20 +107,67 @@ export function SireneRealtimeProvider({
   const [overlayHidden, setOverlayHidden] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [isDeactivating, setIsDeactivating] = useState(false);
+  const [isSocketConnected, setIsSocketConnected] = useState(false);
   const [deactivateError, setDeactivateError] = useAutoDismissFeedback<string>();
 
-  const activateAlarmUi = useCallback(async (alarm: ActiveSireneDto) => {
-    setActiveAlarm(alarm);
+  const activeAlarmIdRef = useRef<string | null>(initialActive?.id ?? null);
+  useEffect(() => {
+    activeAlarmIdRef.current = activeAlarm?.id ?? null;
+  }, [activeAlarm]);
+
+  const activateAlarmUi = useCallback(
+    async (alarm: ActiveSireneDto) => {
+      setActiveAlarm(alarm);
+      setOverlayHidden(false);
+      setDeactivateError(null);
+
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate([400, 200, 400, 200, 600]);
+      }
+
+      const started = await startAlarmSound();
+      setAudioBlocked(!started);
+    },
+    [setDeactivateError]
+  );
+
+  const clearAlarmUi = useCallback(() => {
+    stopAlarmSound();
+    setAudioBlocked(false);
+    setActiveAlarm(null);
     setOverlayHidden(false);
-    setDeactivateError(null);
+  }, []);
 
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate([400, 200, 400, 200, 600]);
+  const syncActiveStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/sirene/status", {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        return;
+      }
+      const json = (await response.json()) as {
+        ok: boolean;
+        data?: { active: ActiveSireneDto | null };
+      };
+      if (!json.ok || !json.data) {
+        return;
+      }
+
+      const serverActive = json.data.active;
+      const currentId = activeAlarmIdRef.current;
+
+      if (serverActive && serverActive.id !== currentId) {
+        await activateAlarmUi(serverActive);
+        router.refresh();
+      } else if (!serverActive && currentId !== null) {
+        clearAlarmUi();
+        router.refresh();
+      }
+    } catch {
+      // Abaikan kegagalan jaringan sementara saat sinkronisasi
     }
-
-    const started = await startAlarmSound();
-    setAudioBlocked(!started);
-  }, [setDeactivateError]);
+  }, [activateAlarmUi, clearAlarmUi, router]);
 
   useEffect(() => {
     setActiveAlarm(initialActive);
@@ -114,12 +181,46 @@ export function SireneRealtimeProvider({
     }
   }, [initialActive]);
 
+  // Buka kunci AudioContext seawal mungkin saat user menyentuh layar pertama kali
+  useEffect(() => {
+    const handleFirstInteraction = () => {
+      void unlockAlarmAudio();
+    };
+    window.addEventListener("pointerdown", handleFirstInteraction, {
+      once: true,
+      passive: true,
+    });
+    window.addEventListener("touchstart", handleFirstInteraction, {
+      once: true,
+      passive: true,
+    });
+    return () => {
+      window.removeEventListener("pointerdown", handleFirstInteraction);
+      window.removeEventListener("touchstart", handleFirstInteraction);
+    };
+  }, []);
+
   useEffect(() => {
     const endpoint = resolveSocketEndpoint(realtimeUrl);
     const socket: Socket = io(endpoint.origin, {
       path: endpoint.path,
       auth: { rtId },
-      transports: ["websocket", "polling"],
+      transports: ["polling", "websocket"],
+      reconnection: true,
+      reconnectionDelay: 1500,
+    });
+
+    socket.on("connect", () => {
+      setIsSocketConnected(true);
+      void syncActiveStatus();
+    });
+
+    socket.on("disconnect", () => {
+      setIsSocketConnected(false);
+    });
+
+    socket.on("connect_error", () => {
+      setIsSocketConnected(false);
     });
 
     socket.on("sirene:update", (payload: SireneUpdateEvent) => {
@@ -137,19 +238,55 @@ export function SireneRealtimeProvider({
         });
         router.refresh();
       } else if (payload.action === "DEACTIVATE") {
-        stopAlarmSound();
-        setAudioBlocked(false);
-        setActiveAlarm(null);
-        setOverlayHidden(false);
+        clearAlarmUi();
         router.refresh();
       }
     });
 
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void syncActiveStatus();
+      }
+    };
+    const handleOnline = () => {
+      void syncActiveStatus();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    window.addEventListener("online", handleOnline);
+
     return () => {
       socket.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      window.removeEventListener("online", handleOnline);
       stopAlarmSound();
     };
-  }, [activateAlarmUi, realtimeUrl, router, rtId, rtNomor]);
+  }, [
+    activateAlarmUi,
+    clearAlarmUi,
+    realtimeUrl,
+    router,
+    rtId,
+    rtNomor,
+    syncActiveStatus,
+  ]);
+
+  // Jaring pengaman polling 4 detik HANYA saat WebSocket terputus (atau alarm sedang aktif untuk jaga-jaga)
+  useEffect(() => {
+    if (isSocketConnected && !activeAlarm) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncActiveStatus();
+      }
+    }, 4000);
+
+    return () => window.clearInterval(interval);
+  }, [activeAlarm, isSocketConnected, syncActiveStatus]);
 
   async function handleEnableSound() {
     const started = await startAlarmSound();
@@ -175,10 +312,7 @@ export function SireneRealtimeProvider({
         return;
       }
 
-      stopAlarmSound();
-      setAudioBlocked(false);
-      setActiveAlarm(null);
-      setOverlayHidden(false);
+      clearAlarmUi();
       router.refresh();
     } catch {
       setDeactivateError("Tidak dapat terhubung ke server.");
@@ -198,10 +332,7 @@ export function SireneRealtimeProvider({
           void activateAlarmUi(alarm);
         },
         markDeactivatedLocally: () => {
-          stopAlarmSound();
-          setAudioBlocked(false);
-          setActiveAlarm(null);
-          setOverlayHidden(false);
+          clearAlarmUi();
         },
         reopenOverlay: () => {
           setOverlayHidden(false);

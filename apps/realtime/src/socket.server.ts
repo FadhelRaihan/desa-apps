@@ -21,15 +21,18 @@ export function createSocketServer(corsOrigin: string): SocketServerHandle {
   const io = new SocketIOServer(httpServer, {
     path: "/socket.io",
     cors: {
-      origin: corsOrigin,
+      origin: corsOrigin || true,
       methods: ["GET", "POST"],
+      credentials: true,
     },
   });
 
   io.on("connection", (socket) => {
     const rtId = socket.handshake.auth?.rtId;
     if (typeof rtId === "string" && rtId.trim().length > 0) {
-      void socket.join(`rt:${rtId.trim()}`);
+      const room = `rt:${rtId.trim()}`;
+      void socket.join(room);
+      console.log(`[Socket.io] Client ${socket.id} joined ${room}`);
     }
 
     socket.on("error", (error) => {

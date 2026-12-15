@@ -8,6 +8,8 @@ import {
 } from "lucide-react";
 import { getSafeSession } from "@/lib/rbac";
 import { isSireneManager } from "@/lib/validators/sirene";
+import { listMyKkSireneDevices } from "@/services/sirene.service";
+import { MyHomeSireneCard } from "@/components/sirene/my-home-sirene-card";
 import { SireneTriggerCard } from "@/components/sirene/sirene-trigger-card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,6 +25,9 @@ export default async function BerandaPage() {
   const isRtOrRw = role === "RT" || role === "RW";
   const isRw = role === "RW";
   const canManageSireneDevices = isSireneManager(role);
+  const myHomeDevices = session?.user?.kkId
+    ? await listMyKkSireneDevices(session.user.kkId)
+    : [];
 
   return (
     <div className="flex flex-col">
@@ -37,6 +42,10 @@ export default async function BerandaPage() {
         </h2>
 
         <SireneTriggerCard canManageDevices={canManageSireneDevices} />
+
+        {myHomeDevices.length > 0 && (
+          <MyHomeSireneCard devices={myHomeDevices} />
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <Link href="/surat?ajukan=1" className="block">

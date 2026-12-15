@@ -57,6 +57,13 @@ export interface SireneDeviceDto {
   owner_name: string;
 }
 
+export interface MyKkSireneDeviceDto {
+  id: string;
+  device_name: string;
+  is_online: boolean;
+  last_seen_at: string | null;
+}
+
 export interface RtMappingOptionDto {
   id: string;
   nomor_rt: number;
@@ -513,6 +520,108 @@ async function resolveDeviceAccessToken(
   return accessToken;
 }
 
+async function executeSingleDeviceSwitch(
+  device: {
+    id: string;
+    device_name: string;
+    tuya_device_id: string;
+    tuya_access_token: string;
+    tuya_refresh_token: string;
+    tuya_token_expires_at: Date;
+  },
+  turnOn: boolean
+): Promise<{
+  deviceId: string;
+  deviceName: string;
+  turnOn: boolean;
+}> {
+  const accessToken = await resolveDeviceAccessToken(device);
+  await sendTuyaSwitchCommand(accessToken, device.tuya_device_id, turnOn);
+
+  await prisma.sireneDevice.update({
+    where: { id: device.id },
+    data: { is_online: true, last_seen_at: new Date() },
+  });
+
+  return {
+    deviceId: device.id,
+    deviceName: device.device_name,
+    turnOn,
+  };
+}
+
+export async function listMyKkSireneDevices(
+  kkId: string
+): Promise<MyKkSireneDeviceDto[]> {
+  const devices = await prisma.sireneDevice.findMany({
+    where: { kk_id: kkId },
+    orderBy: { created_at: "asc" },
+    select: {
+      id: true,
+      device_name: true,
+      is_online: true,
+      last_seen_at: true,
+    },
+  });
+
+  return devices.map((d) => ({
+    id: d.id,
+    device_name: d.device_name,
+    is_online: d.is_online,
+    last_seen_at: d.last_seen_at?.toISOString() ?? null,
+  }));
+}
+
+export async function toggleMyKkSireneDevice(
+  deviceId: string,
+  turnOn: boolean,
+  actor: SessionActor
+): Promise<{
+  deviceId: string;
+  deviceName: string;
+  turnOn: boolean;
+}> {
+  const allowed = await checkRateLimit(
+    `ratelimit:sirene:home:${deviceId}`,
+    15,
+    60
+  );
+  if (!allowed) {
+    throw new AppError(
+      429,
+      "Terlalu sering menekan tombol sirine rumah. Tunggu sebentar.",
+      "RATE_LIMITED"
+    );
+  }
+
+  const existing = await prisma.sireneDevice.findUnique({
+    where: { id: deviceId },
+    select: {
+      id: true,
+      kk_id: true,
+      device_name: true,
+      tuya_device_id: true,
+      tuya_access_token: true,
+      tuya_refresh_token: true,
+      tuya_token_expires_at: true,
+    },
+  });
+
+  if (!existing) {
+    throw new AppError(404, "Perangkat sirine tidak ditemukan.", "NOT_FOUND");
+  }
+
+  if (existing.kk_id !== actor.kkId) {
+    throw new AppError(
+      403,
+      "Anda hanya dapat mengontrol perangkat sirine milik rumah Anda sendiri.",
+      "FORBIDDEN"
+    );
+  }
+
+  return executeSingleDeviceSwitch(existing, turnOn);
+}
+
 export async function testSireneDeviceSwitch(
   deviceId: string,
   turnOn: boolean,
@@ -540,19 +649,7 @@ export async function testSireneDeviceSwitch(
     throw new AppError(404, "Perangkat sirine tidak ditemukan.", "NOT_FOUND");
   }
 
-  const accessToken = await resolveDeviceAccessToken(existing);
-  await sendTuyaSwitchCommand(accessToken, existing.tuya_device_id, turnOn);
-
-  await prisma.sireneDevice.update({
-    where: { id: existing.id },
-    data: { is_online: true, last_seen_at: new Date() },
-  });
-
-  return {
-    deviceId: existing.id,
-    deviceName: existing.device_name,
-    turnOn,
-  };
+  return executeSingleDeviceSwitch(existing, turnOn);
 }
 
 async function dispatchSwitchToRtDevices(

@@ -128,19 +128,19 @@ Dokumen ini menjadi panduan eksekusi bertahap pengembangan **Desa Apps** berdasa
 ## Fase 6 — Sirine Darurat IoT (Tuya OpenAPI OAuth Model B + Realtime Socket.io) *(FR-06)*
 
 ### 1. Enkripsi Token, Tuya OpenAPI Client & Device Pairing (Model B)
-- [ ] `apps/web/src/lib/crypto.ts` — enkripsi & dekripsi **AES-256-GCM** untuk `tuya_access_token` (2 jam) dan `tuya_refresh_token` (30 hari) menggunakan `TUYA_TOKEN_ENCRYPTION_KEY`.
-- [ ] `apps/web/src/lib/tuya.ts` — penandatanganan request **HMAC-SHA256** (`TUYA_CLIENT_SECRET`), penukaran *authorization code* OAuth, auto-refresh token, pengambilan daftar Smart Breaker Tuya, serta perintah kontrol `switch_1` ON/OFF.
-- [ ] `GET /api/devices/tuya/authorize` — membuat OAuth `state` anti-CSRF di Redis (TTL 600 detik, *single-use*) dan redirect ke Tuya Smart Life (`auth.tuya.com`).
-- [ ] `GET /api/devices/tuya/callback` — validasi & hapus `state` di Redis, tukar kode OAuth, enkripsi token, dan tampilkan pemilihan perangkat Smart Breaker.
-- [ ] `GET/POST/DELETE /api/devices/sirene` — mendaftarkan/menghapus `SireneDevice` (`tuya_device_id`, `device_name`, terikat ke `user_id`, `kk_id`, `rt_id`).
-- [ ] UI `/profil/sirine` — tombol *"Hubungkan Tuya Smart Life"*, panduan migrasi satu kali bagi pengguna **BIOTA Smart Home**, dan daftar Smart Breaker terdaftar.
+- [x] `apps/web/src/lib/crypto.ts` — enkripsi & dekripsi **AES-256-GCM** untuk `tuya_access_token` (2 jam) dan `tuya_refresh_token` (30 hari) menggunakan `TUYA_TOKEN_ENCRYPTION_KEY`.
+- [x] `apps/web/src/lib/tuya.ts` — penandatanganan request **HMAC-SHA256** (`TUYA_CLIENT_SECRET`), penukaran *authorization code* OAuth, auto-refresh token, pengambilan daftar Smart Breaker Tuya, serta perintah kontrol `switch_1` ON/OFF.
+- [x] `GET /api/devices/tuya/authorize` — membuat OAuth `state` anti-CSRF di Redis (TTL 600 detik, *single-use*) dan redirect ke Tuya Smart Life (`auth.tuya.com`).
+- [x] `GET /api/devices/tuya/callback` — validasi & hapus `state` di Redis, tukar kode OAuth, enkripsi token, dan tampilkan pemilihan perangkat Smart Breaker.
+- [x] `GET/POST/DELETE /api/devices/sirene` — mendaftarkan/menghapus `SireneDevice` (`tuya_device_id`, `device_name`, terikat ke `user_id`, `kk_id`, `rt_id`).
+- [x] UI `/profil/sirine` — tombol *"Hubungkan Tuya Smart Life"*, panduan migrasi satu kali bagi pengguna **BIOTA Smart Home**, dan daftar Smart Breaker terdaftar.
 
 ### 2. Trigger/Deaktivasi Sirine & Alarm Realtime Se-RT
-- [ ] `POST /api/sirene/trigger` — memanggil Tuya OpenAPI secara paralel (`switch_1: true`) untuk seluruh `SireneDevice` di RT terkait (dengan auto-refresh token), mencatat `SireneLog` (`ACTIVE`), mengirim Web Push se-RT, dan mem-publish event ke Redis channel `sirene:events`.
-- [ ] `POST /api/sirene/deactivate` — memanggil Tuya OpenAPI secara paralel (`switch_1: false`), memperbarui `SireneLog` menjadi `DEACTIVATED`, dan menyiarkan event deaktivasi ke Redis/Socket.io.
-- [ ] `GET /api/sirene/logs` — riwayat aktivasi sirine (warga & RT melihat RT-nya; RW, Sekretaris, Bendahara melihat seluruh RT).
-- [ ] Integrasi klien Socket.io di `(dashboard)/layout.tsx` (join room `rt:<rtId>`, mendengar `sirene:update`, memutar alarm Web Audio API + menampilkan overlay darurat layar penuh dengan tombol matikan).
-- [ ] UI `/beranda` (tombol sirine tahan 3 detik + dialog konfirmasi + peringatan onboarding *"Riwayat penyalaan sirine dicatat. Jangan membuat laporan palsu."*) & `/sirine/riwayat`.
+- [x] `POST /api/sirene/trigger` — memanggil Tuya OpenAPI secara paralel (`switch_1: true`) untuk seluruh `SireneDevice` di RT terkait (dengan auto-refresh token), mencatat `SireneLog` (`ACTIVE`), mengirim Web Push se-RT, dan mem-publish event ke Redis channel `sirene:events`.
+- [x] `POST /api/sirene/deactivate` — memanggil Tuya OpenAPI secara paralel (`switch_1: false`), memperbarui `SireneLog` menjadi `DEACTIVATED`, dan menyiarkan event deaktivasi ke Redis/Socket.io.
+- [x] `GET /api/sirene/logs` — riwayat aktivasi sirine (warga & RT melihat RT-nya; RW, Sekretaris, Bendahara melihat seluruh RT).
+- [x] Integrasi klien Socket.io di `(dashboard)/layout.tsx` (join room `rt:<rtId>`, mendengar `sirene:update`, memutar alarm Web Audio API + menampilkan overlay darurat layar penuh dengan tombol matikan).
+- [x] UI `/beranda` (tombol sirine tahan 3 detik + dialog konfirmasi + peringatan onboarding *"Riwayat penyalaan sirine dicatat. Jangan membuat laporan palsu."*) & `/sirine/riwayat`.
 
 ---
 

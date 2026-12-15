@@ -1,6 +1,15 @@
 import Redis from "ioredis";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const TUYA_STATE_TTL_SECONDS = 600; // 10 minutes
+const SIRENE_REDIS_CHANNEL = "sirene:events";
+
+export interface SireneEventPayload {
+  action: "ACTIVATE" | "DEACTIVATE";
+  rtId: string;
+  triggeredByName?: string;
+  timestamp: string;
+}
 
 const globalForRedis = globalThis as unknown as {
   redis: Redis | undefined;
@@ -87,4 +96,54 @@ export async function checkRateLimit(
     await redis.expire(key, windowSeconds);
   }
   return count <= maxAttempts;
+}
+
+export async function storeTuyaOAuthState(
+  state: string,
+  userId: string
+): Promise<void> {
+  const redis = getRedisClient();
+  await redis.set(`tuya:oauth:state:${state}`, userId, "EX", TUYA_STATE_TTL_SECONDS);
+}
+
+export async function consumeTuyaOAuthState(
+  state: string
+): Promise<string | null> {
+  const redis = getRedisClient();
+  const key = `tuya:oauth:state:${state}`;
+  const results = await redis.multi().get(key).del(key).exec();
+  const value = results?.[0]?.[1];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export async function storeTuyaPendingSession(
+  token: string,
+  serializedPayload: string
+): Promise<void> {
+  const redis = getRedisClient();
+  await redis.set(
+    `tuya:oauth:pending:${token}`,
+    serializedPayload,
+    "EX",
+    TUYA_STATE_TTL_SECONDS
+  );
+}
+
+export async function getTuyaPendingSession(
+  token: string
+): Promise<string | null> {
+  const redis = getRedisClient();
+  return redis.get(`tuya:oauth:pending:${token}`);
+}
+
+export async function deleteTuyaPendingSession(token: string): Promise<void> {
+  const redis = getRedisClient();
+  await redis.del(`tuya:oauth:pending:${token}`);
+}
+
+export async function publishSireneEvent(
+  payload: SireneEventPayload
+): Promise<void> {
+  const redis = getRedisClient();
+  await redis.publish(SIRENE_REDIS_CHANNEL, JSON.stringify(payload));
 }

@@ -52,6 +52,22 @@ export async function requireRoles(allowedRoles: Role[]): Promise<SessionActor> 
   return actor;
 }
 
+export async function requirePageAuth(): Promise<SessionActor> {
+  const session = await getSafeSession();
+  if (!session?.user?.id) {
+    redirect("/masuk");
+  }
+
+  return {
+    id: session.user.id,
+    role: session.user.role,
+    rtId: session.user.rtId,
+    kkId: session.user.kkId,
+    name: session.user.name,
+    email: session.user.email,
+  };
+}
+
 export async function requirePageRoles(allowedRoles: Role[]): Promise<SessionActor> {
   const session = await getSafeSession();
   if (!session?.user?.id) {

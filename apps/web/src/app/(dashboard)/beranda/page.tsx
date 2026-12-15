@@ -2,17 +2,15 @@ import Link from "next/link";
 import {
   FileText,
   KeyRound,
-  Siren,
   UserCog,
   Users,
   Wallet,
 } from "lucide-react";
 import { getSafeSession } from "@/lib/rbac";
+import { SireneTriggerCard } from "@/components/sirene/sirene-trigger-card";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
-  CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -36,19 +34,7 @@ export default async function BerandaPage() {
           Halo, {displayName}
         </h2>
 
-        <Card className="border-danger-subtle-border bg-danger-subtle py-4 text-center">
-          <CardContent className="flex flex-col items-center gap-2.5 px-4">
-            <div className="flex size-20 items-center justify-center rounded-full border-[3px] border-destructive bg-danger-subtle-border/60">
-              <div className="flex size-16 items-center justify-center rounded-full bg-destructive shadow-md">
-                <Siren className="size-7 text-white" strokeWidth={2.2} />
-              </div>
-            </div>
-            <CardTitle className="text-sm">Sirine Darurat</CardTitle>
-            <CardDescription className="text-xs text-danger-subtle-foreground">
-              Tahan tombol 3 detik saat kondisi darurat.
-            </CardDescription>
-          </CardContent>
-        </Card>
+        <SireneTriggerCard />
 
         <div className="grid grid-cols-2 gap-3">
           <Link href="/surat?ajukan=1" className="block">

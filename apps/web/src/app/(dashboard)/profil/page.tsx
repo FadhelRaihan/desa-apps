@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, Home, KeyRound, UserCog, Users } from "lucide-react";
+import { ChevronRight, History, Home, KeyRound, Radio, UserCog, Users } from "lucide-react";
 import { formatHubungan } from "@/lib/format-warga";
 import { prisma } from "@/lib/prisma";
 import { getSafeSession } from "@/lib/rbac";
@@ -125,6 +125,48 @@ export default async function ProfilPage() {
                         : "Lihat daftar anggota KK"}
                     </span>
                   </div>
+                </div>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </CardContent>
+            </Card>
+          </Link>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Sirine &amp; Keamanan
+          </h2>
+          <Link href="/profil/sirine" className="block">
+            <Card className="py-3 transition-colors hover:bg-muted">
+              <CardContent className="flex items-center justify-between px-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-danger-subtle text-destructive">
+                    <Radio className="size-4" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-sm font-semibold">
+                      Perangkat Sirine (IoT)
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Hubungkan Tuya Smart Life &amp; kelola Smart Breaker
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link href="/sirine/riwayat" className="block">
+            <Card className="py-3 transition-colors hover:bg-muted">
+              <CardContent className="flex items-center justify-between px-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-info text-info-foreground">
+                    <History className="size-4" />
+                  </div>
+                  <span className="text-sm font-semibold">
+                    Riwayat Sirine Darurat
+                  </span>
                 </div>
                 <ChevronRight className="size-4 text-muted-foreground" />
               </CardContent>

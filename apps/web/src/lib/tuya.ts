@@ -1,0 +1,258 @@
+import crypto from "node:crypto";
+import { AppError } from "@/lib/api-response";
+
+const TUYA_TIMEOUT_MS = 10_000;
+
+export interface TuyaOAuthTokenResult {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: Date;
+  uid: string;
+}
+
+export interface TuyaDeviceSummary {
+  id: string;
+  name: string;
+  online: boolean;
+  category: string;
+  productName: string;
+}
+
+interface TuyaConfig {
+  baseUrl: string;
+  oauthAuthorizeUrl: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}
+
+function getTuyaConfig(): TuyaConfig {
+  const baseUrl = (
+    process.env.TUYA_BASE_URL?.trim() || "https://openapi.tuyaus.com"
+  ).replace(/\/+$/, "");
+  const oauthAuthorizeUrl =
+    process.env.TUYA_OAUTH_AUTHORIZE_URL?.trim() ||
+    "https://auth.tuya.com/authorize";
+  const clientId = process.env.TUYA_CLIENT_ID?.trim() || "";
+  const clientSecret = process.env.TUYA_CLIENT_SECRET?.trim() || "";
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000"
+  ).replace(/\/+$/, "");
+  const redirectUri =
+    process.env.TUYA_REDIRECT_URI?.trim() ||
+    `${appUrl}/api/devices/tuya/callback`;
+
+  if (!clientId || !clientSecret) {
+    throw new AppError(
+      503,
+      "Integrasi Tuya Smart Life belum dikonfigurasi pada server.",
+      "TUYA_NOT_CONFIGURED"
+    );
+  }
+
+  return {
+    baseUrl,
+    oauthAuthorizeUrl,
+    clientId,
+    clientSecret,
+    redirectUri,
+  };
+}
+
+export function isTuyaConfigured(): boolean {
+  return Boolean(
+    process.env.TUYA_CLIENT_ID?.trim() &&
+      process.env.TUYA_CLIENT_SECRET?.trim()
+  );
+}
+
+function buildCanonicalPath(pathWithQuery: string): string {
+  const [pathname, rawQuery] = pathWithQuery.split("?");
+  if (!rawQuery) {
+    return pathname;
+  }
+
+  const params = new URLSearchParams(rawQuery);
+  const sortedEntries = [...params.entries()].sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const sortedQuery = sortedEntries
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+
+  return sortedQuery ? `${pathname}?${sortedQuery}` : pathname;
+}
+
+function signTuyaHeaders(params: {
+  config: TuyaConfig;
+  method: "GET" | "POST";
+  pathWithQuery: string;
+  bodyText: string;
+  accessToken?: string;
+}): Record<string, string> {
+  const t = String(Date.now());
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const bodyHash = crypto
+    .createHash("sha256")
+    .update(params.bodyText, "utf8")
+    .digest("hex");
+  const canonicalPath = buildCanonicalPath(params.pathWithQuery);
+  const stringToSign = [params.method, bodyHash, "", canonicalPath].join("\n");
+
+  const signPayload =
+    params.config.clientId +
+    (params.accessToken ?? "") +
+    t +
+    nonce +
+    stringToSign;
+
+  const sign = crypto
+    .createHmac("sha256", params.config.clientSecret)
+    .update(signPayload, "utf8")
+    .digest("hex")
+    .toUpperCase();
+
+  return {
+    client_id: params.config.clientId,
+    t,
+    sign,
+    sign_method: "HMAC-SHA256",
+    nonce,
+    ...(params.accessToken ? { access_token: params.accessToken } : {}),
+    ...(params.bodyText ? { "Content-Type": "application/json" } : {}),
+  };
+}
+
+async function tuyaRequest<T>(params: {
+  method: "GET" | "POST";
+  pathWithQuery: string;
+  body?: unknown;
+  accessToken?: string;
+}): Promise<T> {
+  const config = getTuyaConfig();
+  const bodyText =
+    params.body !== undefined ? JSON.stringify(params.body) : "";
+  const headers = signTuyaHeaders({
+    config,
+    method: params.method,
+    pathWithQuery: params.pathWithQuery,
+    bodyText,
+    accessToken: params.accessToken,
+  });
+
+  const response = await fetch(`${config.baseUrl}${params.pathWithQuery}`, {
+    method: params.method,
+    headers,
+    ...(bodyText ? { body: bodyText } : {}),
+    signal: AbortSignal.timeout(TUYA_TIMEOUT_MS),
+  });
+
+  const payload = (await response.json()) as {
+    success?: boolean;
+    code?: number;
+    msg?: string;
+    result?: T;
+  };
+
+  if (!response.ok || !payload.success || payload.result === undefined) {
+    throw new AppError(
+      502,
+      `Tuya OpenAPI gagal (${payload.code ?? response.status}): ${payload.msg ?? "Permintaan ditolak"}`,
+      "TUYA_API_ERROR"
+    );
+  }
+
+  return payload.result;
+}
+
+export function buildTuyaAuthorizeUrl(state: string): string {
+  const config = getTuyaConfig();
+  const url = new URL(config.oauthAuthorizeUrl);
+  url.searchParams.set("client_id", config.clientId);
+  url.searchParams.set("redirect_uri", config.redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("state", state);
+  return url.toString();
+}
+
+export async function exchangeTuyaOAuthCode(
+  code: string
+): Promise<TuyaOAuthTokenResult> {
+  const result = await tuyaRequest<{
+    access_token: string;
+    refresh_token: string;
+    expire_time: number;
+    uid: string;
+  }>({
+    method: "GET",
+    pathWithQuery: `/v1.0/token?code=${encodeURIComponent(code)}&grant_type=2`,
+  });
+
+  return {
+    accessToken: result.access_token,
+    refreshToken: result.refresh_token,
+    expiresAt: new Date(Date.now() + Math.max(60, result.expire_time) * 1000),
+    uid: result.uid,
+  };
+}
+
+export async function refreshTuyaAccessToken(
+  refreshToken: string
+): Promise<Omit<TuyaOAuthTokenResult, "uid">> {
+  const result = await tuyaRequest<{
+    access_token: string;
+    refresh_token: string;
+    expire_time: number;
+  }>({
+    method: "GET",
+    pathWithQuery: `/v1.0/token/${encodeURIComponent(refreshToken)}`,
+  });
+
+  return {
+    accessToken: result.access_token,
+    refreshToken: result.refresh_token,
+    expiresAt: new Date(Date.now() + Math.max(60, result.expire_time) * 1000),
+  };
+}
+
+export async function listTuyaUserDevices(
+  accessToken: string,
+  uid: string
+): Promise<TuyaDeviceSummary[]> {
+  const result = await tuyaRequest<
+    Array<{
+      id: string;
+      name: string;
+      online?: boolean;
+      category?: string;
+      product_name?: string;
+    }>
+  >({
+    method: "GET",
+    pathWithQuery: `/v1.0/users/${encodeURIComponent(uid)}/devices`,
+    accessToken,
+  });
+
+  return result.map((device) => ({
+    id: device.id,
+    name: device.name || "Smart Breaker",
+    online: Boolean(device.online),
+    category: device.category || "-",
+    productName: device.product_name || "Tuya Smart Device",
+  }));
+}
+
+export async function sendTuyaSwitchCommand(
+  accessToken: string,
+  deviceId: string,
+  turnOn: boolean
+): Promise<boolean> {
+  return tuyaRequest<boolean>({
+    method: "POST",
+    pathWithQuery: `/v1.0/iot-03/devices/${encodeURIComponent(deviceId)}/commands`,
+    accessToken,
+    body: {
+      commands: [{ code: "switch_1", value: turnOn }],
+    },
+  });
+}

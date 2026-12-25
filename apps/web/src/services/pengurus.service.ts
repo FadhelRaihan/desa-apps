@@ -16,6 +16,31 @@ const ROLE_DISPLAY_LABEL: Record<AssignablePengurusRole, string> = {
 
 export type AssignablePengurusRole = Exclude<Role, "RW">;
 
+export interface UpdateUserRoleOptions {
+  replaceExistingRt?: boolean;
+}
+
+export function formatRtLabel(nomorRt: number): string {
+  return `RT ${String(nomorRt).padStart(2, "0")}`;
+}
+
+export function formatPengurusRoleLabel(
+  role: AssignablePengurusRole,
+  nomorRt?: number
+): string {
+  if (role === "RT" && nomorRt !== undefined) {
+    return `Ketua ${formatRtLabel(nomorRt)}`;
+  }
+  return ROLE_DISPLAY_LABEL[role];
+}
+
+export async function listRtsForPengurus() {
+  return prisma.rT.findMany({
+    orderBy: { nomor_rt: "asc" },
+    select: { id: true, nomor_rt: true },
+  });
+}
+
 export async function listWargaForPengurus(search?: string) {
   const trimmed = search?.trim();
 
@@ -61,14 +86,23 @@ export async function listWargaForPengurus(search?: string) {
 export async function updateUserRole(
   targetUserId: string,
   newRole: AssignablePengurusRole,
-  actor: SessionActor
+  actor: SessionActor,
+  options?: UpdateUserRoleOptions
 ) {
   if (actor.role !== "RW") {
-    throw new AppError(403, "Hanya Ketua RW yang dapat mengelola jabatan pengurus.", "FORBIDDEN");
+    throw new AppError(
+      403,
+      "Hanya Ketua RW yang dapat mengelola jabatan pengurus.",
+      "FORBIDDEN"
+    );
   }
 
   if (targetUserId === actor.id) {
-    throw new AppError(400, "Anda tidak dapat mengubah jabatan akun Ketua RW sendiri.", "SELF_UPDATE");
+    throw new AppError(
+      400,
+      "Anda tidak dapat mengubah jabatan akun Ketua RW sendiri.",
+      "SELF_UPDATE"
+    );
   }
 
   const target = await prisma.user.findUnique({
@@ -79,6 +113,8 @@ export async function updateUserRole(
       email: true,
       password_hash: true,
       role: true,
+      rt_id: true,
+      rt: { select: { id: true, nomor_rt: true } },
       status_anggota: true,
       is_active: true,
       kk: { select: { status: true } },
@@ -111,37 +147,118 @@ export async function updateUserRole(
     );
   }
 
-  const updated = await prisma.user.update({
-    where: { id: targetUserId },
-    data: { role: newRole },
-    select: {
-      id: true,
-      nama_lengkap: true,
-      email: true,
-      role: true,
-      rt: { select: { id: true, nomor_rt: true } },
-    },
+  const rtLabel = formatRtLabel(target.rt.nomor_rt);
+
+  const { updated, replacedLeaders } = await prisma.$transaction(async (tx) => {
+    let demotedLeaders: Array<{ id: string; nama_lengkap: string }> = [];
+
+    if (newRole === "RT") {
+      // Lock the RT row so concurrent assignments cannot create duplicate Ketua RT
+      await tx.$executeRaw`SELECT id FROM "RT" WHERE id = ${target.rt_id} FOR UPDATE`;
+
+      const existingRtLeaders = await tx.user.findMany({
+        where: {
+          rt_id: target.rt_id,
+          role: "RT",
+          is_active: true,
+          status_anggota: "APPROVED",
+          id: { not: targetUserId },
+        },
+        select: { id: true, nama_lengkap: true },
+      });
+
+      if (existingRtLeaders.length > 0 && !options?.replaceExistingRt) {
+        const leaderNames = existingRtLeaders
+          .map((leader) => leader.nama_lengkap)
+          .join(", ");
+        throw new AppError(
+          409,
+          `${rtLabel} sudah memiliki Ketua RT aktif (${leaderNames}). Turunkan jabatan Ketua RT saat ini terlebih dahulu atau aktifkan opsi ganti Ketua RT.`,
+          "RT_ALREADY_HAS_LEADER"
+        );
+      }
+
+      if (existingRtLeaders.length > 0 && options?.replaceExistingRt) {
+        demotedLeaders = existingRtLeaders;
+        await tx.user.updateMany({
+          where: { id: { in: existingRtLeaders.map((leader) => leader.id) } },
+          data: { role: "WARGA" },
+        });
+      }
+    }
+
+    const updatedUser = await tx.user.update({
+      where: { id: targetUserId },
+      data: { role: newRole },
+      select: {
+        id: true,
+        nama_lengkap: true,
+        email: true,
+        role: true,
+        rt: { select: { id: true, nomor_rt: true } },
+      },
+    });
+
+    return { updated: updatedUser, replacedLeaders: demotedLeaders };
   });
 
   // Revoke active sessions so the updated role permissions take effect immediately
-  await revokeAllUserSessions(targetUserId);
+  await Promise.all([
+    revokeAllUserSessions(targetUserId),
+    ...replacedLeaders.map((leader) => revokeAllUserSessions(leader.id)),
+  ]);
 
   recordSecurityAudit({
     actorId: actor.id,
     action: "ROLE_UPDATED",
     targetType: "User",
     targetId: targetUserId,
-    metadata: { previousRole: target.role, newRole },
+    metadata: {
+      previousRole: target.role,
+      newRole,
+      rtNomor: target.rt.nomor_rt,
+      replacedUserIds: replacedLeaders.map((leader) => leader.id),
+    },
   });
 
+  for (const leader of replacedLeaders) {
+    recordSecurityAudit({
+      actorId: actor.id,
+      action: "ROLE_UPDATED",
+      targetType: "User",
+      targetId: leader.id,
+      metadata: {
+        previousRole: "RT",
+        newRole: "WARGA",
+        rtNomor: target.rt.nomor_rt,
+        replacedByUserId: targetUserId,
+      },
+    });
+  }
+
+  const nextRoleLabel = formatPengurusRoleLabel(newRole, target.rt.nomor_rt);
   void sendPushToUsers([targetUserId], {
     title: "Jabatan Pengurus Diperbarui",
-    body: `Peran Anda di Desa Apps kini ditetapkan sebagai ${ROLE_DISPLAY_LABEL[newRole]}.`,
+    body: `Peran Anda di Desa Apps kini ditetapkan sebagai ${nextRoleLabel}.`,
     url: "/profil",
     tag: `jabatan-pengurus-${targetUserId}`,
   }).catch((err) => {
     console.error("[WebPush] Gagal mengirim notif jabatan pengurus:", err);
   });
 
-  return updated;
+  if (replacedLeaders.length > 0) {
+    void sendPushToUsers(
+      replacedLeaders.map((leader) => leader.id),
+      {
+        title: "Jabatan Pengurus Diperbarui",
+        body: `Jabatan Ketua ${rtLabel} telah dialihkan kepada ${target.nama_lengkap}. Peran Anda kini kembali menjadi Warga Biasa.`,
+        url: "/profil",
+        tag: `jabatan-diganti-${target.rt_id}`,
+      }
+    ).catch((err) => {
+      console.error("[WebPush] Gagal mengirim notif pergantian Ketua RT:", err);
+    });
+  }
+
+  return { ...updated, replacedLeaders };
 }

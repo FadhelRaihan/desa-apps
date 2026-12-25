@@ -1,17 +1,22 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requirePageRoles } from "@/lib/rbac";
-import { listWargaForPengurus } from "@/services/pengurus.service";
+import {
+  listRtsForPengurus,
+  listWargaForPengurus,
+} from "@/services/pengurus.service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   KelolaPengurusClient,
+  type PengurusRtDto,
   type PengurusUserDto,
 } from "@/components/profil/kelola-pengurus-client";
 
 export default async function KelolaPengurusPage() {
   const actor = await requirePageRoles(["RW"]);
-  const users: PengurusUserDto[] = await listWargaForPengurus();
+  const [users, rts]: [PengurusUserDto[], PengurusRtDto[]] =
+    await Promise.all([listWargaForPengurus(), listRtsForPengurus()]);
 
   return (
     <div className="flex flex-col">
@@ -30,7 +35,7 @@ export default async function KelolaPengurusPage() {
       </header>
 
       <main className="px-4 py-4">
-        <KelolaPengurusClient initialUsers={users} />
+        <KelolaPengurusClient initialUsers={users} initialRts={rts} />
       </main>
     </div>
   );

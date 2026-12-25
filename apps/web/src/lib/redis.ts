@@ -9,6 +9,7 @@ export interface SireneEventPayload {
   rtId: string;
   triggeredByName?: string;
   timestamp: string;
+  hardwareWarning?: string;
 }
 
 const globalForRedis = globalThis as unknown as {
@@ -96,6 +97,28 @@ export async function checkRateLimit(
     await redis.expire(key, windowSeconds);
   }
   return count <= maxAttempts;
+}
+
+export async function isLoginRateLimited(email: string): Promise<boolean> {
+  const redis = getRedisClient();
+  const key = `ratelimit:login:email:${email.trim().toLowerCase()}`;
+  const raw = await redis.get(key);
+  return raw !== null && Number(raw) >= 5;
+}
+
+export async function recordFailedLoginAttempt(email: string): Promise<number> {
+  const redis = getRedisClient();
+  const key = `ratelimit:login:email:${email.trim().toLowerCase()}`;
+  const count = await redis.incr(key);
+  if (count === 1) {
+    await redis.expire(key, 900); // 15 menit
+  }
+  return count;
+}
+
+export async function clearFailedLoginAttempts(email: string): Promise<void> {
+  const redis = getRedisClient();
+  await redis.del(`ratelimit:login:email:${email.trim().toLowerCase()}`);
 }
 
 export async function storeTuyaOAuthState(

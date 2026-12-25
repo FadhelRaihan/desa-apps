@@ -3,4 +3,5 @@ export interface SireneEventPayload {
   rtId: string;
   triggeredByName?: string;
   timestamp: string;
+  hardwareWarning?: string;
 }

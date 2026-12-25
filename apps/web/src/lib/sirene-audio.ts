@@ -10,17 +10,21 @@ function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const Ctor =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!Ctor) {
+  try {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) {
+      return null;
+    }
+    if (!audioCtx || audioCtx.state === "closed") {
+      audioCtx = new Ctor();
+    }
+    return audioCtx;
+  } catch {
     return null;
   }
-  if (!audioCtx || audioCtx.state === "closed") {
-    audioCtx = new Ctor();
-  }
-  return audioCtx;
 }
 
 /**

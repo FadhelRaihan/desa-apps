@@ -22,6 +22,7 @@ model RT {
 model KartuKeluarga {
   id              String         @id @default(cuid())
   no_kk           String         @unique
+  no_kk_hash      String?        @unique
   rt_id           String
   alamat_lengkap  String
   status          KKStatus       @default(PENDING_RT)
@@ -52,6 +53,7 @@ model User {
   rt_id                    String
   nama_lengkap             String
   nik                      String?               @unique
+  nik_hash                 String?               @unique
   jenis_kelamin            JenisKelamin?
   tanggal_lahir            DateTime?
   email                    String?               @unique
@@ -356,4 +358,18 @@ enum PengaduanStatus {
   IN_PROGRESS
   RESOLVED
   DISMISSED
+}
+
+model SecurityAuditLog {
+  id          String   @id @default(cuid())
+  actor_id    String?
+  action      String
+  target_type String?
+  target_id   String?
+  ip_address  String?
+  metadata    Json?
+  created_at  DateTime @default(now())
+
+  @@index([action, created_at])
+  @@index([actor_id, created_at])
 }

@@ -22,6 +22,10 @@ interface MyHomeSireneCardProps {
 
 export function MyHomeSireneCard({ devices }: MyHomeSireneCardProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [onlineStateMap, setOnlineStateMap] = useState<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(devices.map((device) => [device.id, device.is_online]))
+  );
   const [feedback, setFeedback] = useAutoDismissFeedback<{
     type: "success" | "destructive";
     message: string;
@@ -42,17 +46,29 @@ export function MyHomeSireneCard({ devices }: MyHomeSireneCardProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deviceId: device.id, turnOn }),
       });
-      const json = (await response.json()) as { ok: boolean; error?: string };
+      const json = (await response.json()) as {
+        ok: boolean;
+        error?: string;
+        code?: string;
+      };
 
       if (!response.ok || !json.ok) {
+        if (
+          json.code === "TUYA_DEVICE_OFFLINE" ||
+          json.code === "TUYA_DEVICE_NOT_FOUND"
+        ) {
+          setOnlineStateMap((prev) => ({ ...prev, [device.id]: false }));
+        }
         setFeedback({
           type: "destructive",
           message:
-            json.error ?? "Gagal mengirim perintah ke sirine rumah Anda.",
+            json.error ??
+            "Gagal mengirim perintah ke sirine rumah Anda. Periksa koneksi Wi-Fi dan listrik perangkat.",
         });
         return;
       }
 
+      setOnlineStateMap((prev) => ({ ...prev, [device.id]: true }));
       setFeedback({
         type: "success",
         message: `${device.device_name} berhasil ${turnOn ? "DINYALAKAN" : "DIMATIKAN"}.`,
@@ -60,7 +76,8 @@ export function MyHomeSireneCard({ devices }: MyHomeSireneCardProps) {
     } catch {
       setFeedback({
         type: "destructive",
-        message: "Tidak dapat terhubung ke server.",
+        message:
+          "Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.",
       });
     } finally {
       setBusyKey(null);
@@ -96,6 +113,7 @@ export function MyHomeSireneCard({ devices }: MyHomeSireneCardProps) {
           const isTurningOn = busyKey === `${device.id}:on`;
           const isTurningOff = busyKey === `${device.id}:off`;
           const isAnyBusy = isTurningOn || isTurningOff;
+          const isOnline = onlineStateMap[device.id] ?? device.is_online;
 
           return (
             <div
@@ -107,12 +125,19 @@ export function MyHomeSireneCard({ devices }: MyHomeSireneCardProps) {
                   {device.device_name}
                 </span>
                 <Badge
-                  variant={device.is_online ? "success" : "outline"}
+                  variant={isOnline ? "success" : "danger"}
                   className="shrink-0"
                 >
-                  {device.is_online ? "Siap" : "Siaga"}
+                  {isOnline ? "Online" : "Terputus"}
                 </Badge>
               </div>
+
+              {!isOnline && (
+                <p className="text-[11px] text-destructive">
+                  Sambungan perangkat terputus. Periksa aliran listrik &amp;
+                  Wi-Fi rumah.
+                </p>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <Button

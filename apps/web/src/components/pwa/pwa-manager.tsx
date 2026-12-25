@@ -91,13 +91,31 @@ export function PwaManager({ vapidPublicKey }: PwaManagerProps) {
       setPermission(Notification.permission);
     }
 
+    let hadController = false;
+    let refreshing = false;
+    const handleControllerChange = () => {
+      if (!hadController || refreshing) {
+        return;
+      }
+      refreshing = true;
+      window.location.reload();
+    };
+
     if ("serviceWorker" in navigator) {
+      hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener(
+        "controllerchange",
+        handleControllerChange
+      );
+
       navigator.serviceWorker
-        .register("/sw.js")
+        .register("/sw.js", { updateViaCache: "none" })
         .then(async (registration) => {
+          void registration.update().catch(() => {});
           if (
             hasPushSupport &&
             vapidPublicKey &&
+            typeof Notification !== "undefined" &&
             Notification.permission === "granted"
           ) {
             const existing = await registration.pushManager.getSubscription();
@@ -120,6 +138,12 @@ export function PwaManager({ vapidPublicKey }: PwaManagerProps) {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener(
+          "controllerchange",
+          handleControllerChange
+        );
+      }
     };
   }, [vapidPublicKey]);
 

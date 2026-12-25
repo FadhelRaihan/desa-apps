@@ -5,6 +5,7 @@ import {
   uploadPrivateObject,
   validateUploadedDocument,
 } from "@/lib/minio";
+import { decryptPii } from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
 import {
@@ -165,7 +166,15 @@ function serializeSurat(row: SuratRow): SuratItemDto {
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     jenis_surat: row.jenis_surat,
-    user: row.user,
+    user: {
+      ...row.user,
+      nik: decryptPii(row.user.nik),
+      no_hp: decryptPii(row.user.no_hp),
+      kk: {
+        ...row.user.kk,
+        no_kk: decryptPii(row.user.kk.no_kk) ?? row.user.kk.no_kk,
+      },
+    },
     rt_approver: row.rt_approver,
     rw_approver: row.rw_approver,
     sekretaris_uploader: row.sekretaris_uploader,

@@ -1049,7 +1049,7 @@ export function KeluargaClient({
                       </Field>
                       <Field>
                         <FieldLabel htmlFor="m-acc-pw">
-                          Kata Sandi (min. 6 karakter)
+                          Kata Sandi (min. 8 karakter)
                         </FieldLabel>
                         <PasswordInput
                           id="m-acc-pw"

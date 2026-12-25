@@ -95,6 +95,7 @@ export function SireneDevicesClient({
   );
 
   const [isSaving, setIsSaving] = useState(false);
+  const [isSyncingStatus, setIsSyncingStatus] = useState(false);
   const [testingKey, setTestingKey] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -110,6 +111,46 @@ export function SireneDevicesClient({
     setSelectedRtId(nextRtId);
     const nextRt = rtOptions.find((rt) => rt.id === nextRtId);
     setSelectedKkId(nextRt?.kkList[0]?.id ?? "");
+  }
+
+  async function handleSyncStatus() {
+    setIsSyncingStatus(true);
+    setFeedback(null);
+    try {
+      const response = await fetch("/api/devices/sirene/sync-status", {
+        method: "POST",
+      });
+      const json = (await response.json()) as {
+        ok: boolean;
+        error?: string;
+        data?: {
+          checked: number;
+          online: number;
+          offline: number;
+          devices: SireneDeviceDto[];
+        };
+      };
+      if (!response.ok || !json.ok || !json.data) {
+        setFeedback({
+          type: "destructive",
+          message: json.error ?? "Gagal memeriksa status perangkat.",
+        });
+        return;
+      }
+      setDevices(json.data.devices);
+      setFeedback({
+        type: json.data.offline > 0 ? "destructive" : "success",
+        message: `Status diperbarui: ${json.data.online} Online, ${json.data.offline} Terputus.`,
+      });
+      router.refresh();
+    } catch {
+      setFeedback({
+        type: "destructive",
+        message: "Tidak dapat terhubung ke server.",
+      });
+    } finally {
+      setIsSyncingStatus(false);
+    }
   }
 
   async function refreshDevices() {
@@ -525,9 +566,28 @@ export function SireneDevicesClient({
       )}
 
       <div className="flex flex-col gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Perangkat Terdaftar ({devices.length})
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Perangkat Terdaftar ({devices.length})
+          </h2>
+          {devices.length > 0 && tuyaConfigured && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isSyncingStatus}
+              onClick={handleSyncStatus}
+              className="h-7 gap-1 px-2 text-xs text-primary"
+            >
+              {isSyncingStatus ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RefreshCw className="size-3" />
+              )}
+              <span>Cek Status</span>
+            </Button>
+          )}
+        </div>
 
         {devices.length === 0 ? (
           <Empty className="border border-dashed">
@@ -560,14 +620,14 @@ export function SireneDevicesClient({
                           {device.device_name}
                         </span>
                         <Badge
-                          variant={device.is_online ? "success" : "outline"}
+                          variant={device.is_online ? "success" : "danger"}
                         >
                           {device.is_online ? (
                             <Wifi className="size-3" />
                           ) : (
                             <WifiOff className="size-3" />
                           )}
-                          {device.is_online ? "Online" : "Siaga"}
+                          {device.is_online ? "Online" : "Terputus"}
                         </Badge>
                       </div>
                       <span className="text-xs font-medium text-foreground/90">

@@ -1,4 +1,4 @@
-const CACHE_NAME = "desa-apps-v2";
+const CACHE_NAME = "desa-apps-v3";
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest.json",
@@ -100,6 +100,22 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isStaticAsset(url.pathname)) {
+    // Jangan pakai cache-first untuk chunk JS karena hash berubah tiap deploy
+    if (url.pathname.startsWith("/_next/static/chunks/")) {
+      event.respondWith(
+        fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.ok) {
+              const clone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return networkResponse;
+          })
+          .catch(() => caches.match(request))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) {

@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, History, Power, Radio, Siren } from "lucide-react";
 import { useAutoDismissFeedback } from "@/hooks/use-auto-dismiss-feedback";
 import { unlockAlarmAudio } from "@/lib/sirene-audio";
-import type { HardwareDispatchSummary, SireneLogDto } from "@/services/sirene.service";
+import type {
+  HardwareDispatchSummary,
+  RtSireneHealthSummaryDto,
+  SireneLogDto,
+} from "@/services/sirene.service";
 import { useSireneRealtime } from "@/components/sirene/sirene-realtime-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -33,10 +37,12 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 interface SireneTriggerCardProps {
   canManageDevices?: boolean;
+  deviceSummary: RtSireneHealthSummaryDto;
 }
 
 export function SireneTriggerCard({
   canManageDevices = false,
+  deviceSummary,
 }: SireneTriggerCardProps) {
   const router = useRouter();
   const realtime = useSireneRealtime();
@@ -73,8 +79,20 @@ export function SireneTriggerCard({
     };
   }, []);
 
+  const hasDevices = deviceSummary.totalDevices > 0;
+  const hasOfflineDevices = deviceSummary.offlineDevices > 0;
+
   function startHold() {
     if (confirmOpen || isTriggering || activeAlarm) {
+      return;
+    }
+
+    if (!hasDevices) {
+      setFeedback({
+        type: "destructive",
+        message:
+          "Belum ada perangkat sirine yang terhubung di RT ini. Hubungi pengurus RT/RW untuk memasangkan perangkat terlebih dahulu.",
+      });
       return;
     }
 
@@ -131,16 +149,26 @@ export function SireneTriggerCard({
       }
 
       setConfirmOpen(false);
-      realtime?.markActivatedLocally({
-        id: json.data.log.id,
-        rt_id: json.data.log.rt_id,
-        rt_nomor: json.data.log.rt_nomor,
-        triggered_by_name: json.data.log.triggered_by.nama_lengkap,
-        triggered_at: json.data.log.triggered_at,
-      });
-
       const hw = json.data.hardware;
-      if (hw.totalDevices > 0 && hw.tuyaConfigured) {
+      realtime?.markActivatedLocally(
+        {
+          id: json.data.log.id,
+          rt_id: json.data.log.rt_id,
+          rt_nomor: json.data.log.rt_nomor,
+          triggered_by_name: json.data.log.triggered_by.nama_lengkap,
+          triggered_at: json.data.log.triggered_at,
+        },
+        hw.warningMessage
+      );
+
+      if (hw.failedDevices > 0) {
+        setFeedback({
+          type: "destructive",
+          message:
+            hw.warningMessage ??
+            `Alarm HP aktif, namun ${hw.failedDevices}/${hw.totalDevices} perangkat fisik terputus.`,
+        });
+      } else if (hw.totalDevices > 0 && hw.tuyaConfigured) {
         setFeedback({
           type: "success",
           message: `Sirine aktif (${hw.succeededDevices}/${hw.totalDevices} Smart Breaker menyala).`,
@@ -305,14 +333,31 @@ export function SireneTriggerCard({
                 </span>
               </button>
 
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col items-center gap-1">
                 <CardTitle className="text-sm">
                   {isHolding
                     ? `Tahan ${remainingSeconds} detik lagi...`
                     : "Sirine Darurat"}
                 </CardTitle>
+                <Badge
+                  variant={
+                    !hasDevices
+                      ? "danger"
+                      : hasOfflineDevices
+                        ? "warning"
+                        : "success"
+                  }
+                >
+                  {!hasDevices
+                    ? "Belum Ada Perangkat Terhubung"
+                    : hasOfflineDevices
+                      ? `${deviceSummary.onlineDevices}/${deviceSummary.totalDevices} Online · ${deviceSummary.offlineDevices} Terputus`
+                      : `${deviceSummary.onlineDevices} Perangkat Siaga`}
+                </Badge>
                 <CardDescription className="text-xs text-danger-subtle-foreground">
-                  Tahan tombol selama 3 detik saat kondisi darurat.
+                  {!hasDevices
+                    ? "Hubungi pengurus RT/RW untuk mendaftarkan perangkat."
+                    : "Tahan tombol selama 3 detik saat kondisi darurat."}
                 </CardDescription>
               </div>
             </>

@@ -197,7 +197,7 @@ export function MemberFields({
 
           <Field>
             <FieldLabel htmlFor={`${idPrefix}-password`}>
-              Kata Sandi (min. 6 karakter)
+              Kata Sandi (min. 8 karakter)
             </FieldLabel>
             <PasswordInput
               id={`${idPrefix}-password`}

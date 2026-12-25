@@ -29,12 +29,16 @@ interface SireneUpdateEvent {
   rtId: string;
   triggeredByName?: string;
   timestamp: string;
+  hardwareWarning?: string;
 }
 
 interface SireneRealtimeContextValue {
   activeAlarm: ActiveSireneDto | null;
   rtNomor: number;
-  markActivatedLocally: (alarm: ActiveSireneDto) => void;
+  markActivatedLocally: (
+    alarm: ActiveSireneDto,
+    hardwareWarning?: string | null
+  ) => void;
   markDeactivatedLocally: () => void;
   reopenOverlay: () => void;
 }
@@ -104,6 +108,7 @@ export function SireneRealtimeProvider({
   const [activeAlarm, setActiveAlarm] = useState<ActiveSireneDto | null>(
     initialActive
   );
+  const [hardwareWarning, setHardwareWarning] = useState<string | null>(null);
   const [overlayHidden, setOverlayHidden] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [isDeactivating, setIsDeactivating] = useState(false);
@@ -116,13 +121,18 @@ export function SireneRealtimeProvider({
   }, [activeAlarm]);
 
   const activateAlarmUi = useCallback(
-    async (alarm: ActiveSireneDto) => {
+    async (alarm: ActiveSireneDto, warning?: string | null) => {
       setActiveAlarm(alarm);
+      setHardwareWarning(warning ?? null);
       setOverlayHidden(false);
       setDeactivateError(null);
 
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate([400, 200, 400, 200, 600]);
+      try {
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          navigator.vibrate([400, 200, 400, 200, 600]);
+        }
+      } catch {
+        // Abaikan jika browser/WebView memblokir getar
       }
 
       const started = await startAlarmSound();
@@ -135,6 +145,7 @@ export function SireneRealtimeProvider({
     stopAlarmSound();
     setAudioBlocked(false);
     setActiveAlarm(null);
+    setHardwareWarning(null);
     setOverlayHidden(false);
   }, []);
 
@@ -229,13 +240,16 @@ export function SireneRealtimeProvider({
       }
 
       if (payload.action === "ACTIVATE") {
-        void activateAlarmUi({
-          id: `rt-${payload.rtId}-${payload.timestamp}`,
-          rt_id: payload.rtId,
-          rt_nomor: rtNomor,
-          triggered_by_name: payload.triggeredByName ?? "Warga/Pengurus RT",
-          triggered_at: payload.timestamp,
-        });
+        void activateAlarmUi(
+          {
+            id: `rt-${payload.rtId}-${payload.timestamp}`,
+            rt_id: payload.rtId,
+            rt_nomor: rtNomor,
+            triggered_by_name: payload.triggeredByName ?? "Warga/Pengurus RT",
+            triggered_at: payload.timestamp,
+          },
+          payload.hardwareWarning
+        );
         router.refresh();
       } else if (payload.action === "DEACTIVATE") {
         clearAlarmUi();
@@ -328,8 +342,8 @@ export function SireneRealtimeProvider({
       value={{
         activeAlarm,
         rtNomor,
-        markActivatedLocally: (alarm) => {
-          void activateAlarmUi(alarm);
+        markActivatedLocally: (alarm, warning) => {
+          void activateAlarmUi(alarm, warning);
         },
         markDeactivatedLocally: () => {
           clearAlarmUi();
@@ -374,6 +388,14 @@ export function SireneRealtimeProvider({
                 {formatDateTimeId(activeAlarm.triggered_at)}
               </p>
             </div>
+
+            {hardwareWarning && (
+              <Alert variant="warning" className="w-full text-left">
+                <AlertDescription className="text-xs">
+                  <strong>Catatan Perangkat:</strong> {hardwareWarning}
+                </AlertDescription>
+              </Alert>
+            )}
 
             {audioBlocked && (
               <Button

@@ -2,8 +2,10 @@ import crypto from "node:crypto";
 import type { Prisma, SireneStatus } from "@prisma/client";
 import { AppError } from "@/lib/api-response";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { decryptPii, maskNoKk } from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import type { SessionActor } from "@/lib/rbac";
+import { recordSecurityAudit } from "@/lib/security-audit";
 import {
   checkRateLimit,
   consumeTuyaOAuthState,
@@ -17,6 +19,7 @@ import {
   buildTuyaAuthorizeUrl,
   exchangeTuyaOAuthCode,
   getTuyaCloudAccessToken,
+  getTuyaDeviceOnlineStatus,
   isTuyaConfigured,
   listTuyaCloudDevices,
   listTuyaUserDevices,
@@ -106,10 +109,26 @@ export interface SireneLogDto {
   } | null;
 }
 
+export interface DeviceDispatchResult {
+  deviceId: string;
+  deviceName: string;
+  ok: boolean;
+  errorMessage?: string;
+}
+
 export interface HardwareDispatchSummary {
   totalDevices: number;
   succeededDevices: number;
   failedDevices: number;
+  tuyaConfigured: boolean;
+  deviceResults: DeviceDispatchResult[];
+  warningMessage: string | null;
+}
+
+export interface RtSireneHealthSummaryDto {
+  totalDevices: number;
+  onlineDevices: number;
+  offlineDevices: number;
   tuyaConfigured: boolean;
 }
 
@@ -194,7 +213,7 @@ function serializeDevice(device: SireneDeviceRow): SireneDeviceDto {
     rt_id: device.rt_id,
     rt_nomor: device.rt.nomor_rt,
     kk_id: device.kk_id,
-    kk_no_kk: device.kk.no_kk,
+    kk_no_kk: maskNoKk(decryptPii(device.kk.no_kk)),
     kk_alamat: device.kk.alamat_lengkap,
     kk_kepala_name:
       device.kk.users[0]?.nama_lengkap ?? device.user.nama_lengkap,
@@ -245,13 +264,16 @@ export async function listRtKkOptionsForSirene(
   return rts.map((rt) => ({
     id: rt.id,
     nomor_rt: rt.nomor_rt,
-    kkList: rt.kartu_keluarga.map((kk) => ({
-      id: kk.id,
-      no_kk: kk.no_kk,
-      alamat_lengkap: kk.alamat_lengkap,
-      kepala_keluarga_name:
-        kk.users[0]?.nama_lengkap ?? `KK ${kk.no_kk}`,
-    })),
+    kkList: rt.kartu_keluarga.map((kk) => {
+      const plainNoKk = decryptPii(kk.no_kk) ?? kk.no_kk;
+      return {
+        id: kk.id,
+        no_kk: maskNoKk(plainNoKk),
+        alamat_lengkap: kk.alamat_lengkap,
+        kepala_keluarga_name:
+          kk.users[0]?.nama_lengkap ?? `KK ${maskNoKk(plainNoKk)}`,
+      };
+    }),
   }));
 }
 
@@ -482,6 +504,12 @@ export async function deleteSireneDevice(
   }
 
   await prisma.sireneDevice.delete({ where: { id: existing.id } });
+  recordSecurityAudit({
+    actorId: actor.id,
+    action: "SIRENE_DEVICE_DELETED",
+    targetType: "SireneDevice",
+    targetId: existing.id,
+  });
   return { deleted: true };
 }
 
@@ -535,18 +563,116 @@ async function executeSingleDeviceSwitch(
   deviceName: string;
   turnOn: boolean;
 }> {
-  const accessToken = await resolveDeviceAccessToken(device);
-  await sendTuyaSwitchCommand(accessToken, device.tuya_device_id, turnOn);
+  if (!isTuyaConfigured()) {
+    throw new AppError(
+      503,
+      "Layanan perangkat sirine Tuya belum diaktifkan pada server.",
+      "TUYA_NOT_CONFIGURED"
+    );
+  }
 
-  await prisma.sireneDevice.update({
-    where: { id: device.id },
-    data: { is_online: true, last_seen_at: new Date() },
+  try {
+    const accessToken = await resolveDeviceAccessToken(device);
+    await sendTuyaSwitchCommand(accessToken, device.tuya_device_id, turnOn);
+
+    await prisma.sireneDevice.update({
+      where: { id: device.id },
+      data: { is_online: true, last_seen_at: new Date() },
+    });
+
+    return {
+      deviceId: device.id,
+      deviceName: device.device_name,
+      turnOn,
+    };
+  } catch (error) {
+    if (
+      error instanceof AppError &&
+      (error.code === "TUYA_DEVICE_OFFLINE" ||
+        error.code === "TUYA_DEVICE_NOT_FOUND")
+    ) {
+      await prisma.sireneDevice
+        .update({
+          where: { id: device.id },
+          data: { is_online: false },
+        })
+        .catch(() => {});
+    }
+    throw error;
+  }
+}
+
+export async function getRtSireneHealthSummary(
+  rtId: string
+): Promise<RtSireneHealthSummaryDto> {
+  const devices = await prisma.sireneDevice.findMany({
+    where: { rt_id: rtId },
+    select: { is_online: true },
   });
 
+  const onlineDevices = devices.filter((d) => d.is_online).length;
   return {
-    deviceId: device.id,
-    deviceName: device.device_name,
-    turnOn,
+    totalDevices: devices.length,
+    onlineDevices,
+    offlineDevices: devices.length - onlineDevices,
+    tuyaConfigured: isTuyaConfigured(),
+  };
+}
+
+export async function syncAllSireneDevicesStatus(
+  actor: SessionActor
+): Promise<{ checked: number; online: number; offline: number; devices: SireneDeviceDto[] }> {
+  assertSireneManager(actor);
+
+  const devices = await prisma.sireneDevice.findMany({
+    select: {
+      id: true,
+      tuya_device_id: true,
+      tuya_access_token: true,
+      tuya_refresh_token: true,
+      tuya_token_expires_at: true,
+      is_online: true,
+    },
+  });
+
+  if (devices.length === 0 || !isTuyaConfigured()) {
+    const listed = await listMySireneDevices(actor);
+    const online = listed.filter((d) => d.is_online).length;
+    return {
+      checked: 0,
+      online,
+      offline: listed.length - online,
+      devices: listed,
+    };
+  }
+
+  const sharedCloudToken = await getTuyaCloudAccessToken().catch(() => undefined);
+  await Promise.allSettled(
+    devices.map(async (device) => {
+      const token = await resolveDeviceAccessToken(device, sharedCloudToken);
+      const isOnline = await getTuyaDeviceOnlineStatus(
+        token,
+        device.tuya_device_id
+      );
+      if (isOnline !== null) {
+        await prisma.sireneDevice.update({
+          where: { id: device.id },
+          data: {
+            is_online: isOnline,
+            ...(isOnline ? { last_seen_at: new Date() } : {}),
+          },
+        });
+      }
+    })
+  );
+
+  const updatedList = await listMySireneDevices(actor);
+  const online = updatedList.filter((d) => d.is_online).length;
+  return {
+    checked: devices.length,
+    online,
+    offline: updatedList.length - online,
+    devices: updatedList,
   };
 }
 
@@ -661,6 +787,7 @@ async function dispatchSwitchToRtDevices(
     where: { rt_id: rtId },
     select: {
       id: true,
+      device_name: true,
       tuya_device_id: true,
       tuya_access_token: true,
       tuya_refresh_token: true,
@@ -668,12 +795,32 @@ async function dispatchSwitchToRtDevices(
     },
   });
 
-  if (devices.length === 0 || !tuyaReady) {
+  if (devices.length === 0) {
     return {
-      totalDevices: devices.length,
+      totalDevices: 0,
       succeededDevices: 0,
       failedDevices: 0,
       tuyaConfigured: tuyaReady,
+      deviceResults: [],
+      warningMessage:
+        "Belum ada perangkat sirine fisik yang terhubung di RT ini.",
+    };
+  }
+
+  if (!tuyaReady) {
+    return {
+      totalDevices: devices.length,
+      succeededDevices: 0,
+      failedDevices: devices.length,
+      tuyaConfigured: false,
+      deviceResults: devices.map((d) => ({
+        deviceId: d.id,
+        deviceName: d.device_name,
+        ok: false,
+        errorMessage: "Layanan Tuya Cloud belum diaktifkan di server.",
+      })),
+      warningMessage:
+        "Koneksi Tuya Cloud belum aktif di server sehingga perangkat fisik belum dapat dikontrol.",
     };
   }
 
@@ -703,23 +850,57 @@ async function dispatchSwitchToRtDevices(
 
   let succeededDevices = 0;
   let failedDevices = 0;
-  results.forEach((res, idx) => {
+  const failedNames: string[] = [];
+  const deviceResults: DeviceDispatchResult[] = [];
+
+  for (let idx = 0; idx < results.length; idx += 1) {
+    const res = results[idx];
+    const device = devices[idx];
     if (res.status === "fulfilled") {
       succeededDevices += 1;
+      deviceResults.push({
+        deviceId: device.id,
+        deviceName: device.device_name,
+        ok: true,
+      });
     } else {
       failedDevices += 1;
+      failedNames.push(device.device_name);
+      const reasonMsg =
+        res.reason instanceof AppError
+          ? res.reason.message
+          : "Sambungan perangkat terputus atau tidak merespons.";
+      deviceResults.push({
+        deviceId: device.id,
+        deviceName: device.device_name,
+        ok: false,
+        errorMessage: reasonMsg,
+      });
+      await prisma.sireneDevice
+        .update({
+          where: { id: device.id },
+          data: { is_online: false },
+        })
+        .catch(() => {});
       console.error(
-        `[Tuya] Gagal kontrol perangkat ${devices[idx]?.tuya_device_id}:`,
+        `[Tuya] Gagal kontrol perangkat ${device.tuya_device_id}:`,
         res.reason
       );
     }
-  });
+  }
+
+  const warningMessage =
+    failedDevices > 0
+      ? `${failedDevices} perangkat sirine fisik tidak merespons / terputus: ${failedNames.join(", ")}.`
+      : null;
 
   return {
     totalDevices: devices.length,
     succeededDevices,
     failedDevices,
     tuyaConfigured: tuyaReady,
+    deviceResults,
+    warningMessage,
   };
 }
 
@@ -785,6 +966,19 @@ export async function triggerSirene(actor: SessionActor): Promise<{
     throw new AppError(404, "Akun pengguna tidak ditemukan.", "USER_NOT_FOUND");
   }
 
+  // Opsi B (Hybrid): Blokir jika belum ada perangkat sama sekali di RT ini.
+  // Jika sudah ada perangkat namun terputus/offline, alarm HP se-RT tetap aktif disertai peringatan.
+  const rtDeviceCount = await prisma.sireneDevice.count({
+    where: { rt_id: user.rt_id },
+  });
+  if (rtDeviceCount === 0) {
+    throw new AppError(
+      400,
+      "Belum ada perangkat sirine yang terhubung di RT ini. Hubungi pengurus RT/RW untuk memasangkan perangkat terlebih dahulu.",
+      "NO_SIRENE_DEVICE"
+    );
+  }
+
   const existingActive = await prisma.sireneLog.findFirst({
     where: { rt_id: user.rt_id, status: "ACTIVE" },
     orderBy: { triggered_at: "desc" },
@@ -805,12 +999,28 @@ export async function triggerSirene(actor: SessionActor): Promise<{
   const hardware = await dispatchSwitchToRtDevices(user.rt_id, true);
   const rtLabel = String(user.rt.nomor_rt).padStart(2, "0");
 
+  recordSecurityAudit({
+    actorId: actor.id,
+    action: "SIRENE_TRIGGERED",
+    targetType: "SireneLog",
+    targetId: activeLog.id,
+    metadata: {
+      rtId: user.rt_id,
+      totalDevices: hardware.totalDevices,
+      succeededDevices: hardware.succeededDevices,
+      failedDevices: hardware.failedDevices,
+    },
+  });
+
   try {
     await publishSireneEvent({
       action: "ACTIVATE",
       rtId: user.rt_id,
       triggeredByName: activeLog.triggered_by.nama_lengkap,
       timestamp: activeLog.triggered_at.toISOString(),
+      ...(hardware.warningMessage
+        ? { hardwareWarning: hardware.warningMessage }
+        : {}),
     });
   } catch (error) {
     console.error("[Sirene] Gagal publish event ACTIVATE ke Redis:", error);

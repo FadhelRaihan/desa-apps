@@ -36,11 +36,11 @@ export const memberInputSchema = z
           message: "Format email anggota tidak valid.",
         });
       }
-      if (!data.password || data.password.length < 6) {
+      if (!data.password || data.password.length < 8) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["password"],
-          message: "Kata sandi minimal 6 karakter.",
+          message: "Kata sandi minimal 8 karakter.",
         });
       }
     }
@@ -48,5 +48,5 @@ export const memberInputSchema = z
 
 export const activateAccountSchema = z.object({
   email: z.string().trim().email("Format email tidak valid."),
-  password: z.string().min(6, "Kata sandi minimal 6 karakter."),
+  password: z.string().min(8, "Kata sandi minimal 8 karakter."),
 });

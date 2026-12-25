@@ -1,6 +1,12 @@
 import type { HubunganKK, JenisKelamin } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { AppError } from "@/lib/api-response";
+import {
+  computePiiHash,
+  decryptPii,
+  encryptPii,
+  encryptPiiNullable,
+} from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
 import { sendPushToRoles, sendPushToUsers, type PushPayload } from "@/lib/web-push";
@@ -85,14 +91,14 @@ export async function getMyFamily(actor: SessionActor) {
   const mappedMembers = kk.users.map((member) => ({
     id: member.id,
     nama_lengkap: member.nama_lengkap,
-    nik: member.nik,
+    nik: decryptPii(member.nik),
     jenis_kelamin: member.jenis_kelamin,
     tanggal_lahir: member.tanggal_lahir,
     email: member.email,
     hasAccount: Boolean(member.email && member.password_hash),
     role: member.role,
     hubungan_kk: member.hubungan_kk,
-    no_hp: member.no_hp,
+    no_hp: decryptPii(member.no_hp),
     status_anggota: member.status_anggota,
     member_rejected_reason: member.member_rejected_reason,
     is_active: member.is_active,
@@ -103,7 +109,7 @@ export async function getMyFamily(actor: SessionActor) {
     isKepalaKeluarga: currentUser.hubungan_kk === "KEPALA_KELUARGA",
     kk: {
       id: kk.id,
-      no_kk: kk.no_kk,
+      no_kk: decryptPii(kk.no_kk) ?? kk.no_kk,
       alamat_lengkap: kk.alamat_lengkap,
       status: kk.status,
       rt: kk.rt,
@@ -156,14 +162,17 @@ export async function addFamilyMember(
   }
 
   const normalizedNik = input.nik.trim();
+  const nikHash = computePiiHash(normalizedNik);
   const normalizedEmail =
     input.createAccount && input.email
       ? input.email.trim().toLowerCase()
       : null;
 
   const [existingNik, existingEmail] = await Promise.all([
-    prisma.user.findUnique({
-      where: { nik: normalizedNik },
+    prisma.user.findFirst({
+      where: {
+        OR: [{ nik_hash: nikHash }, { nik: normalizedNik }],
+      },
       select: { id: true },
     }),
     normalizedEmail
@@ -202,14 +211,15 @@ export async function addFamilyMember(
       kk_id: currentUser.kk.id,
       rt_id: currentUser.kk.rt_id,
       nama_lengkap: input.namaLengkap.trim(),
-      nik: normalizedNik,
+      nik: encryptPii(normalizedNik),
+      nik_hash: nikHash,
       jenis_kelamin: input.jenisKelamin,
       tanggal_lahir: new Date(input.tanggalLahir),
       email: normalizedEmail,
       password_hash: passwordHash,
       role: "WARGA",
       hubungan_kk: input.hubunganKk,
-      no_hp: input.noHp?.trim() || null,
+      no_hp: encryptPiiNullable(input.noHp),
       status_anggota: isRw ? "APPROVED" : "PENDING_RT",
       is_active: isRw,
       ...(isRw ? { member_approved_by: actor.id, member_approved_at: now } : {}),
@@ -242,7 +252,10 @@ export async function addFamilyMember(
     });
   }
 
-  return created;
+  return {
+    ...created,
+    nik: decryptPii(created.nik),
+  };
 }
 
 export async function activateMemberAccount(
@@ -341,7 +354,7 @@ export async function listPendingMembersForApprover(actor: SessionActor) {
     throw new AppError(403, "Anda tidak memiliki izin melihat antrean anggota baru.", "FORBIDDEN");
   }
 
-  return prisma.user.findMany({
+  const rows = await prisma.user.findMany({
     where: {
       kk: { status: "APPROVED" },
       ...(actor.role === "RT"
@@ -373,6 +386,16 @@ export async function listPendingMembersForApprover(actor: SessionActor) {
       kk: { select: { id: true, no_kk: true, alamat_lengkap: true } },
     },
   });
+
+  return rows.map((row) => ({
+    ...row,
+    nik: decryptPii(row.nik),
+    no_hp: decryptPii(row.no_hp),
+    kk: {
+      ...row.kk,
+      no_kk: decryptPii(row.kk.no_kk) ?? row.kk.no_kk,
+    },
+  }));
 }
 
 export async function approvePendingMember(

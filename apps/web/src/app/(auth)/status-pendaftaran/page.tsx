@@ -27,7 +27,6 @@ import { Spinner } from "@/components/ui/spinner";
 interface KkStatusData {
   noKkMasked: string;
   rtNomor: number;
-  alamatLengkap: string;
   status: "PENDING_RT" | "APPROVED_RT" | "APPROVED" | "REJECTED";
   rejectedReason: string | null;
   memberCount: number;
@@ -204,10 +203,6 @@ function StatusPendaftaranContent() {
               <p>
                 <strong className="text-foreground">Wilayah:</strong> RT{" "}
                 {String(result.rtNomor).padStart(2, "0")}
-              </p>
-              <p>
-                <strong className="text-foreground">Alamat:</strong>{" "}
-                {result.alamatLengkap}
               </p>
               <p>
                 <strong className="text-foreground">Anggota Terdaftar:</strong>{" "}

@@ -26,8 +26,8 @@ export default function UbahSandiPage() {
     event.preventDefault();
     setErrorMessage(null);
 
-    if (newPassword.length < 6) {
-      setErrorMessage("Kata sandi baru minimal 6 karakter.");
+    if (newPassword.length < 8) {
+      setErrorMessage("Kata sandi baru minimal 8 karakter.");
       return;
     }
 
@@ -126,7 +126,7 @@ export default function UbahSandiPage() {
 
             <Field>
               <FieldLabel htmlFor="newPassword">
-                Kata Sandi Baru (min. 6 karakter)
+                Kata Sandi Baru (min. 8 karakter)
               </FieldLabel>
               <PasswordInput
                 id="newPassword"

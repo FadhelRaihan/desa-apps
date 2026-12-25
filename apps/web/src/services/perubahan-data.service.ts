@@ -1,6 +1,12 @@
 import type { HubunganKK, JenisKelamin, JenisPerubahanData } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { AppError } from "@/lib/api-response";
+import {
+  computePiiHash,
+  decryptPii,
+  encryptPii,
+  encryptPiiNullable,
+} from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
 import { revokeAllUserSessions } from "@/lib/redis";
@@ -69,10 +75,11 @@ async function applyChangeRequestPayload(
       where: { id: targetUserId },
       data: {
         nama_lengkap: after.nama_lengkap,
-        nik: after.nik,
+        nik: encryptPiiNullable(after.nik),
+        nik_hash: after.nik ? computePiiHash(after.nik) : null,
         jenis_kelamin: after.jenis_kelamin,
         tanggal_lahir: after.tanggal_lahir ? new Date(after.tanggal_lahir) : null,
-        no_hp: after.no_hp,
+        no_hp: encryptPiiNullable(after.no_hp),
         ...(jenis === "EDIT_ANGGOTA" && after.hubungan_kk
           ? { hubungan_kk: after.hubungan_kk }
           : {}),
@@ -83,7 +90,8 @@ async function applyChangeRequestPayload(
     await tx.kartuKeluarga.update({
       where: { id: kkId },
       data: {
-        no_kk: parsed.after.no_kk,
+        no_kk: encryptPii(parsed.after.no_kk),
+        no_kk_hash: computePiiHash(parsed.after.no_kk),
         alamat_lengkap: parsed.after.alamat_lengkap,
       },
     });
@@ -227,6 +235,7 @@ export async function createChangeRequest(
 
   if (input.jenis === "EDIT_PRIBADI") {
     const normalizedNik = input.nik.trim();
+    const nikHash = computePiiHash(normalizedNik);
     const [existingPending, existingNik] = await Promise.all([
       prisma.permintaanPerubahanData.findFirst({
         where: {
@@ -236,7 +245,10 @@ export async function createChangeRequest(
         select: { id: true },
       }),
       prisma.user.findFirst({
-        where: { nik: normalizedNik, id: { not: actor.id } },
+        where: {
+          id: { not: actor.id },
+          OR: [{ nik_hash: nikHash }, { nik: normalizedNik }],
+        },
         select: { id: true },
       }),
     ]);
@@ -256,10 +268,10 @@ export async function createChangeRequest(
     const payload: EditMemberPayload = {
       before: {
         nama_lengkap: currentUser.nama_lengkap,
-        nik: currentUser.nik,
+        nik: decryptPii(currentUser.nik),
         jenis_kelamin: currentUser.jenis_kelamin,
         tanggal_lahir: toIsoDateOnly(currentUser.tanggal_lahir),
-        no_hp: currentUser.no_hp,
+        no_hp: decryptPii(currentUser.no_hp),
       },
       after: {
         nama_lengkap: input.namaLengkap.trim(),
@@ -291,6 +303,7 @@ export async function createChangeRequest(
 
   if (input.jenis === "EDIT_KK") {
     const normalizedNoKk = input.noKk.trim();
+    const noKkHash = computePiiHash(normalizedNoKk);
     const [existingPending, existingNoKk] = await Promise.all([
       prisma.permintaanPerubahanData.findFirst({
         where: {
@@ -301,7 +314,10 @@ export async function createChangeRequest(
         select: { id: true },
       }),
       prisma.kartuKeluarga.findFirst({
-        where: { no_kk: normalizedNoKk, id: { not: currentUser.kk.id } },
+        where: {
+          id: { not: currentUser.kk.id },
+          OR: [{ no_kk_hash: noKkHash }, { no_kk: normalizedNoKk }],
+        },
         select: { id: true },
       }),
     ]);
@@ -320,7 +336,7 @@ export async function createChangeRequest(
 
     const payload: EditKkPayload = {
       before: {
-        no_kk: currentUser.kk.no_kk,
+        no_kk: decryptPii(currentUser.kk.no_kk) ?? currentUser.kk.no_kk,
         alamat_lengkap: currentUser.kk.alamat_lengkap,
       },
       after: {
@@ -391,8 +407,12 @@ export async function createChangeRequest(
 
   if (input.jenis === "EDIT_ANGGOTA") {
     const normalizedNik = input.nik.trim();
+    const nikHash = computePiiHash(normalizedNik);
     const existingNik = await prisma.user.findFirst({
-      where: { nik: normalizedNik, id: { not: targetUser.id } },
+      where: {
+        id: { not: targetUser.id },
+        OR: [{ nik_hash: nikHash }, { nik: normalizedNik }],
+      },
       select: { id: true },
     });
 
@@ -403,11 +423,11 @@ export async function createChangeRequest(
     const payload: EditMemberPayload = {
       before: {
         nama_lengkap: targetUser.nama_lengkap,
-        nik: targetUser.nik,
+        nik: decryptPii(targetUser.nik),
         jenis_kelamin: targetUser.jenis_kelamin,
         tanggal_lahir: toIsoDateOnly(targetUser.tanggal_lahir),
         hubungan_kk: targetUser.hubungan_kk,
-        no_hp: targetUser.no_hp,
+        no_hp: decryptPii(targetUser.no_hp),
       },
       after: {
         nama_lengkap: input.namaLengkap.trim(),
@@ -451,7 +471,7 @@ export async function createChangeRequest(
     alasan_hapus: input.alasanHapus,
     keterangan: input.keterangan?.trim() || null,
     target_nama: targetUser.nama_lengkap,
-    target_nik: targetUser.nik,
+    target_nik: decryptPii(targetUser.nik),
     target_hubungan_kk: targetUser.hubungan_kk,
   };
 
@@ -504,7 +524,7 @@ export async function listChangeRequestsForApprover(actor: SessionActor) {
     );
   }
 
-  return prisma.permintaanPerubahanData.findMany({
+  const rows = await prisma.permintaanPerubahanData.findMany({
     where:
       actor.role === "RT"
         ? {
@@ -531,6 +551,14 @@ export async function listChangeRequestsForApprover(actor: SessionActor) {
       target_user: { select: { id: true, nama_lengkap: true } },
     },
   });
+
+  return rows.map((row) => ({
+    ...row,
+    kk: {
+      ...row.kk,
+      no_kk: decryptPii(row.kk.no_kk) ?? row.kk.no_kk,
+    },
+  }));
 }
 
 export async function resolveChangeRequest(

@@ -48,6 +48,7 @@ export default function DaftarKkPage() {
   const [members, setMembers] = useState<MemberFormValue[]>([
     createEmptyMemberForm(true),
   ]);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [errorMessage, setErrorMessage] = useAutoDismissFeedback<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -104,6 +105,12 @@ export default function DaftarKkPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+    if (!privacyAccepted) {
+      setErrorMessage(
+        "Harap centang persetujuan pengelolaan data warga terlebih dahulu."
+      );
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -306,6 +313,23 @@ export default function DaftarKkPage() {
           </Button>
         </div>
 
+        <label
+          htmlFor="privacyConsent"
+          className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground"
+        >
+          <input
+            id="privacyConsent"
+            type="checkbox"
+            checked={privacyAccepted}
+            onChange={(event) => setPrivacyAccepted(event.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-primary"
+          />
+          <span>
+            Saya menyetujui data kependudukan keluarga saya dikelola secara
+            aman oleh pengurus RW untuk keperluan layanan warga Desa Apps.
+          </span>
+        </label>
+
         {errorMessage && (
           <Alert variant="destructive">
             <XCircle />
@@ -318,7 +342,7 @@ export default function DaftarKkPage() {
         <Button
           type="submit"
           size="lg"
-          disabled={isSubmitting}
+          disabled={isSubmitting || !privacyAccepted}
           className="w-full"
         >
           {isSubmitting && <Spinner data-icon="inline-start" />}

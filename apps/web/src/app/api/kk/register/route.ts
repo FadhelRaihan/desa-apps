@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { handleApiError, jsonSuccess } from "@/lib/api-response";
+import { AppError, handleApiError, jsonSuccess } from "@/lib/api-response";
+import { checkRateLimit } from "@/lib/redis";
+import { getClientIp } from "@/lib/security-audit";
 import { memberInputSchema } from "@/lib/validators/member";
 import { registerKartuKeluarga } from "@/services/kk.service";
 
@@ -30,6 +32,16 @@ const registerKkSchema = z
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const allowed = await checkRateLimit(`ratelimit:kk-register:${ip}`, 5, 3600);
+    if (!allowed) {
+      throw new AppError(
+        429,
+        "Terlalu banyak percobaan pendaftaran KK. Coba kembali dalam 1 jam.",
+        "RATE_LIMITED"
+      );
+    }
+
     const body = await request.json();
     const parsed = registerKkSchema.parse(body);
     const result = await registerKartuKeluarga(parsed);

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight, History, Home, KeyRound, Radio, UserCog, Users } from "lucide-react";
+import { ChevronRight, History, Home, KeyRound, MapPin, Radio, UserCog, Users } from "lucide-react";
 import { formatHubungan } from "@/lib/format-warga";
+import { decryptPii } from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import { getSafeSession } from "@/lib/rbac";
 import { isSireneManager } from "@/lib/validators/sirene";
@@ -91,12 +92,12 @@ export default async function ProfilPage() {
               profile={{
                 nama_lengkap: profile.nama_lengkap,
                 email: profile.email,
-                nik: profile.nik,
+                nik: decryptPii(profile.nik),
                 jenis_kelamin: profile.jenis_kelamin,
                 tanggal_lahir: profile.tanggal_lahir
                   ? profile.tanggal_lahir.toISOString()
                   : null,
-                no_hp: profile.no_hp,
+                no_hp: decryptPii(profile.no_hp),
                 pendingEditStatus: latestPersonalEdit?.status ?? null,
                 pendingEditRejectedReason:
                   latestPersonalEdit?.rejected_reason ?? null,
@@ -217,21 +218,39 @@ export default async function ProfilPage() {
             </Link>
 
             {isRw && (
-              <Link href="/profil/kelola-pengurus" className="block">
-                <Card className="py-3 transition-colors hover:bg-muted">
-                  <CardContent className="flex items-center justify-between px-3.5">
-                    <div className="flex items-center gap-3">
-                      <div className="flex size-9 items-center justify-center rounded-lg bg-success text-success-foreground">
-                        <UserCog className="size-4" />
+              <>
+                <Link href="/profil/kelola-rt" className="block">
+                  <Card className="py-3 transition-colors hover:bg-muted">
+                    <CardContent className="flex items-center justify-between px-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex size-9 items-center justify-center rounded-lg bg-info text-info-foreground">
+                          <MapPin className="size-4" />
+                        </div>
+                        <span className="text-sm font-semibold">
+                          Kelola Wilayah RT
+                        </span>
                       </div>
-                      <span className="text-sm font-semibold">
-                        Kelola Jabatan Pengurus
-                      </span>
-                    </div>
-                    <ChevronRight className="size-4 text-muted-foreground" />
-                  </CardContent>
-                </Card>
-              </Link>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </CardContent>
+                  </Card>
+                </Link>
+
+                <Link href="/profil/kelola-pengurus" className="block">
+                  <Card className="py-3 transition-colors hover:bg-muted">
+                    <CardContent className="flex items-center justify-between px-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex size-9 items-center justify-center rounded-lg bg-success text-success-foreground">
+                          <UserCog className="size-4" />
+                        </div>
+                        <span className="text-sm font-semibold">
+                          Kelola Jabatan Pengurus
+                        </span>
+                      </div>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </CardContent>
+                  </Card>
+                </Link>
+              </>
             )}
           </div>
         )}

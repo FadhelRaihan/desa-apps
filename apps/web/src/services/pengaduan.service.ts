@@ -4,6 +4,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import { AppError } from "@/lib/api-response";
+import { decryptPii } from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import type { SessionActor } from "@/lib/rbac";
 import {
@@ -406,8 +407,8 @@ export async function auditPengaduanIdentity(
   return {
     identity: {
       nama_lengkap: existing.user.nama_lengkap,
-      nik: existing.user.nik,
-      no_hp: existing.user.no_hp,
+      nik: decryptPii(existing.user.nik),
+      no_hp: decryptPii(existing.user.no_hp),
       nomor_rt: existing.user.rt.nomor_rt,
       alamat_lengkap: existing.user.kk.alamat_lengkap,
     },

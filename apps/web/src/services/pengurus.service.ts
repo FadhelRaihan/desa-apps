@@ -1,8 +1,10 @@
 import type { Role } from "@prisma/client";
 import { AppError } from "@/lib/api-response";
+import { decryptPii } from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import type { SessionActor } from "@/lib/rbac";
 import { revokeAllUserSessions } from "@/lib/redis";
+import { recordSecurityAudit } from "@/lib/security-audit";
 import { sendPushToUsers } from "@/lib/web-push";
 
 const ROLE_DISPLAY_LABEL: Record<AssignablePengurusRole, string> = {
@@ -17,7 +19,7 @@ export type AssignablePengurusRole = Exclude<Role, "RW">;
 export async function listWargaForPengurus(search?: string) {
   const trimmed = search?.trim();
 
-  return prisma.user.findMany({
+  const rows = await prisma.user.findMany({
     where: {
       is_active: true,
       status_anggota: "APPROVED",
@@ -45,6 +47,15 @@ export async function listWargaForPengurus(search?: string) {
       kk: { select: { id: true, no_kk: true, alamat_lengkap: true } },
     },
   });
+
+  return rows.map((row) => ({
+    ...row,
+    no_hp: decryptPii(row.no_hp),
+    kk: {
+      ...row.kk,
+      no_kk: decryptPii(row.kk.no_kk) ?? row.kk.no_kk,
+    },
+  }));
 }
 
 export async function updateUserRole(
@@ -114,6 +125,14 @@ export async function updateUserRole(
 
   // Revoke active sessions so the updated role permissions take effect immediately
   await revokeAllUserSessions(targetUserId);
+
+  recordSecurityAudit({
+    actorId: actor.id,
+    action: "ROLE_UPDATED",
+    targetType: "User",
+    targetId: targetUserId,
+    metadata: { previousRole: target.role, newRole },
+  });
 
   void sendPushToUsers([targetUserId], {
     title: "Jabatan Pengurus Diperbarui",

@@ -5,10 +5,14 @@ import { z } from "zod";
 import { authConfig } from "@/lib/auth.config";
 import { prisma } from "@/lib/prisma";
 import {
+  clearFailedLoginAttempts,
+  isLoginRateLimited,
   isUserSessionActive,
+  recordFailedLoginAttempt,
   registerUserSession,
   revokeUserSession,
 } from "@/lib/redis";
+import { recordSecurityAudit } from "@/lib/security-audit";
 
 const loginSchema = z.object({
   email: z.string().trim().email("Format email tidak valid."),
@@ -30,6 +34,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         const email = parsed.data.email.toLowerCase();
+
+        try {
+          const locked = await isLoginRateLimited(email);
+          if (locked) {
+            return null;
+          }
+        } catch (error) {
+          console.error("[Auth] Failed to check login rate limit:", error);
+        }
+
         const user = await prisma.user.findUnique({
           where: { email },
           include: { kk: { select: { status: true } } },
@@ -43,6 +57,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           user.status_anggota !== "APPROVED" ||
           user.kk.status !== "APPROVED"
         ) {
+          await recordFailedLoginAttempt(email)
+            .then((attempts) => {
+              if (attempts === 5) {
+                recordSecurityAudit({
+                  action: "LOGIN_LOCKED",
+                  targetType: "User",
+                  metadata: { email, attempts },
+                });
+              }
+            })
+            .catch(() => {});
           return null;
         }
 
@@ -52,8 +77,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         );
 
         if (!isPasswordValid) {
+          await recordFailedLoginAttempt(email)
+            .then((attempts) => {
+              if (attempts === 5) {
+                recordSecurityAudit({
+                  actorId: user.id,
+                  action: "LOGIN_LOCKED",
+                  targetType: "User",
+                  targetId: user.id,
+                  metadata: { email, attempts },
+                });
+              }
+            })
+            .catch(() => {});
           return null;
         }
+
+        await clearFailedLoginAttempts(email).catch(() => {});
 
         return {
           id: user.id,

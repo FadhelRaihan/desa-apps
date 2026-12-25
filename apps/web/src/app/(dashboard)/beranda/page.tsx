@@ -2,13 +2,17 @@ import Link from "next/link";
 import {
   FileText,
   KeyRound,
+  MapPin,
   UserCog,
   Users,
   Wallet,
 } from "lucide-react";
 import { getSafeSession } from "@/lib/rbac";
 import { isSireneManager } from "@/lib/validators/sirene";
-import { listMyKkSireneDevices } from "@/services/sirene.service";
+import {
+  getRtSireneHealthSummary,
+  listMyKkSireneDevices,
+} from "@/services/sirene.service";
 import { MyHomeSireneCard } from "@/components/sirene/my-home-sirene-card";
 import { SireneTriggerCard } from "@/components/sirene/sirene-trigger-card";
 import { Badge } from "@/components/ui/badge";
@@ -25,9 +29,19 @@ export default async function BerandaPage() {
   const isRtOrRw = role === "RT" || role === "RW";
   const isRw = role === "RW";
   const canManageSireneDevices = isSireneManager(role);
-  const myHomeDevices = session?.user?.kkId
-    ? await listMyKkSireneDevices(session.user.kkId)
-    : [];
+  const [myHomeDevices, rtDeviceSummary] = await Promise.all([
+    session?.user?.kkId
+      ? listMyKkSireneDevices(session.user.kkId)
+      : Promise.resolve([]),
+    session?.user?.rtId
+      ? getRtSireneHealthSummary(session.user.rtId)
+      : Promise.resolve({
+          totalDevices: 0,
+          onlineDevices: 0,
+          offlineDevices: 0,
+          tuyaConfigured: false,
+        }),
+  ]);
 
   return (
     <div className="flex flex-col">
@@ -41,7 +55,10 @@ export default async function BerandaPage() {
           Halo, {displayName}
         </h2>
 
-        <SireneTriggerCard canManageDevices={canManageSireneDevices} />
+        <SireneTriggerCard
+          canManageDevices={canManageSireneDevices}
+          deviceSummary={rtDeviceSummary}
+        />
 
         {myHomeDevices.length > 0 && (
           <MyHomeSireneCard devices={myHomeDevices} />
@@ -98,21 +115,31 @@ export default async function BerandaPage() {
               </Link>
 
               {isRw && (
-                <Link
-                  href="/profil/kelola-pengurus"
-                  className="col-span-2 block"
-                >
-                  <Card className="py-3.5 transition-colors hover:bg-muted">
-                    <CardHeader className="flex-row items-center gap-3 px-3.5">
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success text-success-foreground">
-                        <UserCog className="size-4" />
-                      </div>
-                      <CardTitle className="text-sm">
-                        Kelola Jabatan Pengurus
-                      </CardTitle>
-                    </CardHeader>
-                  </Card>
-                </Link>
+                <>
+                  <Link href="/profil/kelola-rt" className="block">
+                    <Card className="h-full py-3.5 transition-colors hover:bg-muted">
+                      <CardHeader className="gap-2 px-3.5">
+                        <div className="flex size-9 items-center justify-center rounded-lg bg-info text-info-foreground">
+                          <MapPin className="size-4" />
+                        </div>
+                        <CardTitle className="text-sm">Kelola RT</CardTitle>
+                      </CardHeader>
+                    </Card>
+                  </Link>
+
+                  <Link href="/profil/kelola-pengurus" className="block">
+                    <Card className="h-full py-3.5 transition-colors hover:bg-muted">
+                      <CardHeader className="gap-2 px-3.5">
+                        <div className="flex size-9 items-center justify-center rounded-lg bg-success text-success-foreground">
+                          <UserCog className="size-4" />
+                        </div>
+                        <CardTitle className="text-sm">
+                          Kelola Pengurus
+                        </CardTitle>
+                      </CardHeader>
+                    </Card>
+                  </Link>
+                </>
               )}
             </div>
           </section>

@@ -1,8 +1,16 @@
 import type { HubunganKK, JenisKelamin, KKStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { AppError } from "@/lib/api-response";
+import {
+  computePiiHash,
+  decryptPii,
+  encryptPii,
+  encryptPiiNullable,
+  maskNoKk,
+} from "@/lib/pii";
 import { prisma } from "@/lib/prisma";
 import { canActForRt, type SessionActor } from "@/lib/rbac";
+import { recordSecurityAudit } from "@/lib/security-audit";
 import {
   dispatchPushSafely,
   sendPushToRoles,
@@ -28,13 +36,6 @@ export interface RegisterKkInput {
   rtId: string;
   alamatLengkap: string;
   members: RegisterMemberInput[];
-}
-
-function maskNoKk(noKk: string): string {
-  if (noKk.length <= 8) {
-    return noKk;
-  }
-  return `${noKk.slice(0, 4)}********${noKk.slice(-4)}`;
 }
 
 export async function listActiveRts() {
@@ -77,15 +78,26 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
     );
   }
 
+  const normalizedNoKk = input.noKk.trim();
+  const noKkHash = computePiiHash(normalizedNoKk);
+  const nikHashes = normalizedNiks.map((nik) => computePiiHash(nik));
+
   const [rt, existingKk, existingByNik, existingByEmail] = await Promise.all([
     prisma.rT.findUnique({ where: { id: input.rtId }, select: { id: true, nomor_rt: true } }),
-    prisma.kartuKeluarga.findUnique({
-      where: { no_kk: input.noKk },
+    prisma.kartuKeluarga.findFirst({
+      where: {
+        OR: [{ no_kk_hash: noKkHash }, { no_kk: normalizedNoKk }],
+      },
       select: { id: true },
     }),
     prisma.user.findMany({
-      where: { nik: { in: normalizedNiks } },
-      select: { nik: true },
+      where: {
+        OR: [
+          { nik_hash: { in: nikHashes } },
+          { nik: { in: normalizedNiks } },
+        ],
+      },
+      select: { id: true },
     }),
     normalizedEmails.length > 0
       ? prisma.user.findMany({
@@ -110,7 +122,7 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
   if (existingByNik.length > 0) {
     throw new AppError(
       409,
-      `NIK ${existingByNik[0].nik} sudah terdaftar sebelumnya.`,
+      "Salah satu NIK anggota keluarga yang dimasukkan sudah terdaftar sebelumnya.",
       "NIK_EXISTS"
     );
   }
@@ -134,7 +146,8 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
   const created = await prisma.$transaction(async (tx) => {
     return tx.kartuKeluarga.create({
       data: {
-        no_kk: input.noKk,
+        no_kk: encryptPii(normalizedNoKk),
+        no_kk_hash: noKkHash,
         rt_id: input.rtId,
         alamat_lengkap: input.alamatLengkap.trim(),
         status: "PENDING_RT",
@@ -142,7 +155,8 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
           create: input.members.map((member, index) => ({
             rt_id: input.rtId,
             nama_lengkap: member.namaLengkap.trim(),
-            nik: normalizedNiks[index],
+            nik: encryptPii(normalizedNiks[index]),
+            nik_hash: nikHashes[index],
             jenis_kelamin: member.jenisKelamin,
             tanggal_lahir: new Date(member.tanggalLahir),
             email:
@@ -152,7 +166,7 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
             password_hash: passwordHashes[index],
             role: "WARGA",
             hubungan_kk: member.hubunganKk,
-            no_hp: member.noHp?.trim() || null,
+            no_hp: encryptPiiNullable(member.noHp),
             status_anggota: "PENDING_RT",
             is_active: false,
           })),
@@ -184,7 +198,7 @@ export async function registerKartuKeluarga(input: RegisterKkInput) {
 
   return {
     id: created.id,
-    noKkMasked: maskNoKk(created.no_kk),
+    noKkMasked: maskNoKk(normalizedNoKk),
     status: created.status,
     rtNomor: created.rt.nomor_rt,
     memberCount: created._count.users,
@@ -198,7 +212,6 @@ export async function getKartuKeluargaStatus(query: {
 }) {
   let kk: {
     no_kk: string;
-    alamat_lengkap: string;
     status: KKStatus;
     rejected_reason: string | null;
     rt_approved_at: Date | null;
@@ -209,11 +222,14 @@ export async function getKartuKeluargaStatus(query: {
   } | null = null;
 
   if (query.noKk) {
-    kk = await prisma.kartuKeluarga.findUnique({
-      where: { no_kk: query.noKk.trim() },
+    const trimmedNoKk = query.noKk.trim();
+    const noKkHash = computePiiHash(trimmedNoKk);
+    kk = await prisma.kartuKeluarga.findFirst({
+      where: {
+        OR: [{ no_kk_hash: noKkHash }, { no_kk: trimmedNoKk }],
+      },
       select: {
         no_kk: true,
-        alamat_lengkap: true,
         status: true,
         rejected_reason: true,
         rt_approved_at: true,
@@ -230,7 +246,6 @@ export async function getKartuKeluargaStatus(query: {
         kk: {
           select: {
             no_kk: true,
-            alamat_lengkap: true,
             status: true,
             rejected_reason: true,
             rt_approved_at: true,
@@ -254,9 +269,8 @@ export async function getKartuKeluargaStatus(query: {
   }
 
   return {
-    noKkMasked: maskNoKk(kk.no_kk),
+    noKkMasked: maskNoKk(decryptPii(kk.no_kk)),
     rtNomor: kk.rt.nomor_rt,
-    alamatLengkap: kk.alamat_lengkap,
     status: kk.status,
     rejectedReason: kk.rejected_reason,
     rtApprovedAt: kk.rt_approved_at,
@@ -270,7 +284,7 @@ export async function listKartuKeluargaForApprover(
   actor: SessionActor,
   statusFilter?: KKStatus
 ) {
-  return prisma.kartuKeluarga.findMany({
+  const rows = await prisma.kartuKeluarga.findMany({
     where:
       actor.role === "RT"
         ? {
@@ -318,6 +332,16 @@ export async function listKartuKeluargaForApprover(
       },
     },
   });
+
+  return rows.map((row) => ({
+    ...row,
+    no_kk: decryptPii(row.no_kk) ?? row.no_kk,
+    users: row.users.map((u) => ({
+      ...u,
+      nik: decryptPii(u.nik),
+      no_hp: decryptPii(u.no_hp),
+    })),
+  }));
 }
 
 export async function approveKartuKeluarga(kkId: string, actor: SessionActor) {
@@ -407,6 +431,13 @@ export async function approveKartuKeluarga(kkId: string, actor: SessionActor) {
     return updatedKk;
   });
 
+  recordSecurityAudit({
+    actorId: actor.id,
+    action: "KK_APPROVED_RW",
+    targetType: "KartuKeluarga",
+    targetId: kkId,
+  });
+
   dispatchPushSafely(async () => {
     const members = await prisma.user.findMany({
       where: { kk_id: kkId },
@@ -474,6 +505,14 @@ export async function rejectKartuKeluarga(
     });
 
     return updatedKk;
+  });
+
+  recordSecurityAudit({
+    actorId: actor.id,
+    action: "KK_REJECTED",
+    targetType: "KartuKeluarga",
+    targetId: kkId,
+    metadata: { reason: reason.trim() },
   });
 
   dispatchPushSafely(async () => {

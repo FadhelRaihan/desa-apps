@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AppError, handleApiError } from "@/lib/api-response";
 import { getPublicObject } from "@/lib/minio";
+import { requireAuth } from "@/lib/rbac";
 
 export async function GET(
   _request: Request,
@@ -25,8 +26,13 @@ export async function GET(
     }
 
     const objectKey = key.join("/");
-    if (!objectKey.startsWith("berita/") && !objectKey.startsWith("keuangan/")) {
+    const isKeuangan = objectKey.startsWith("keuangan/");
+    if (!objectKey.startsWith("berita/") && !isKeuangan) {
       throw new AppError(400, "Prefix media tidak diizinkan.", "INVALID_MEDIA_PATH");
+    }
+
+    if (isKeuangan) {
+      await requireAuth();
     }
 
     const { buffer, contentType } = await getPublicObject(objectKey);
@@ -37,7 +43,9 @@ export async function GET(
         "Content-Type": contentType,
         "Content-Disposition": "inline",
         "Content-Length": String(buffer.byteLength),
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": isKeuangan
+          ? "private, max-age=300"
+          : "public, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },
     });

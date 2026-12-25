@@ -130,6 +130,63 @@ function signTuyaHeaders(params: {
   };
 }
 
+function mapTuyaError(
+  status: number,
+  code: number | undefined,
+  msg: string | undefined
+): AppError {
+  const normalizedMsg = (msg ?? "").toLowerCase();
+
+  if (
+    code === 2001 ||
+    normalizedMsg.includes("offline") ||
+    normalizedMsg.includes("device is not online")
+  ) {
+    return new AppError(
+      502,
+      "Perangkat sirine sedang offline (terputus dari Wi-Fi atau aliran listrik). Periksa listrik dan koneksi Wi-Fi perangkat.",
+      "TUYA_DEVICE_OFFLINE"
+    );
+  }
+
+  if (
+    code === 1106 ||
+    code === 28841002 ||
+    code === 28841001 ||
+    normalizedMsg.includes("permission deny") ||
+    normalizedMsg.includes("no permissions")
+  ) {
+    return new AppError(
+      502,
+      "Akses Tuya Cloud ditolak atau masa aktif IoT Core berakhir. Periksa perpanjangan layanan di Tuya Developer Platform.",
+      "TUYA_PERMISSION_DENIED"
+    );
+  }
+
+  if (code === 1010 || normalizedMsg.includes("token invalid")) {
+    globalForTuya.tuyaCloudToken = undefined;
+    return new AppError(
+      502,
+      "Token Tuya Cloud kedaluwarsa. Silakan ulangi aksi sekali lagi.",
+      "TUYA_TOKEN_EXPIRED"
+    );
+  }
+
+  if (code === 2008 || code === 2009 || normalizedMsg.includes("not exist")) {
+    return new AppError(
+      404,
+      "Perangkat sirine tidak ditemukan di proyek Tuya Cloud. Pastikan perangkat masih terhubung di aplikasi Smart Life RW.",
+      "TUYA_DEVICE_NOT_FOUND"
+    );
+  }
+
+  return new AppError(
+    502,
+    `Tuya OpenAPI gagal (${code ?? status}): ${msg ?? "Permintaan ditolak"}`,
+    "TUYA_API_ERROR"
+  );
+}
+
 async function tuyaRequest<T>(params: {
   method: "GET" | "POST";
   pathWithQuery: string;
@@ -147,12 +204,29 @@ async function tuyaRequest<T>(params: {
     accessToken: params.accessToken,
   });
 
-  const response = await fetch(`${config.baseUrl}${params.pathWithQuery}`, {
-    method: params.method,
-    headers,
-    ...(bodyText ? { body: bodyText } : {}),
-    signal: AbortSignal.timeout(TUYA_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}${params.pathWithQuery}`, {
+      method: params.method,
+      headers,
+      ...(bodyText ? { body: bodyText } : {}),
+      signal: AbortSignal.timeout(TUYA_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const errName = (error as { name?: string })?.name;
+    if (errName === "TimeoutError" || errName === "AbortError") {
+      throw new AppError(
+        504,
+        "Server Tuya tidak merespons (timeout). Periksa koneksi internet lalu coba lagi.",
+        "TUYA_TIMEOUT"
+      );
+    }
+    throw new AppError(
+      502,
+      "Gagal terhubung ke server Tuya Cloud. Periksa jaringan internet server.",
+      "TUYA_NETWORK_ERROR"
+    );
+  }
 
   const payload = (await response.json()) as {
     success?: boolean;
@@ -162,14 +236,36 @@ async function tuyaRequest<T>(params: {
   };
 
   if (!response.ok || !payload.success || payload.result === undefined) {
-    throw new AppError(
-      502,
-      `Tuya OpenAPI gagal (${payload.code ?? response.status}): ${payload.msg ?? "Permintaan ditolak"}`,
-      "TUYA_API_ERROR"
-    );
+    throw mapTuyaError(response.status, payload.code, payload.msg);
   }
 
   return payload.result;
+}
+
+export async function getTuyaDeviceOnlineStatus(
+  accessToken: string,
+  deviceId: string
+): Promise<boolean | null> {
+  const encodedId = encodeURIComponent(deviceId);
+  const paths = [
+    `/v1.0/iot-03/devices/${encodedId}`,
+    `/v1.0/devices/${encodedId}`,
+  ];
+
+  for (const pathWithQuery of paths) {
+    try {
+      const info = await tuyaRequest<{ online?: boolean; is_online?: boolean }>({
+        method: "GET",
+        pathWithQuery,
+        accessToken,
+      });
+      return Boolean(info.is_online ?? info.online);
+    } catch {
+      // Coba endpoint berikutnya
+    }
+  }
+
+  return null;
 }
 
 export function buildTuyaAuthorizeUrl(state: string): string {
